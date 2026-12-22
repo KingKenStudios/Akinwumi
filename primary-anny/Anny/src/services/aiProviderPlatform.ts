@@ -9,7 +9,7 @@ import axios from 'axios';
 import { GoogleGenAI } from '@google/genai';
 import { envConfigService } from './envConfigService';
 import { isOllamaChatModel, ollamaDiscoveryService } from './ollamaService';
-import { assertOllamaMediaSupported, isOllamaEmbeddingModel, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
+import { assertOllamaMediaSupported, isOllamaEmbeddingModel, isOllamaVisionModel, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
 import { resolveProviderAttempts } from './providerRoutingUtils';
 import { providerRegistryService } from './providerRegistryService';
 import { estimateLocalModelRamGb, filterLocalModelsByBudget, getAdaptiveHardwareProfile } from './adaptiveHardwareProfile';
@@ -852,13 +852,22 @@ export class AIProviderPlatform {
           if (eligibleModels.length === 0) {
             throw new Error(`OFFLINE_UNAVAILABLE: No installed local chat model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`);
           }
+          const requiresVision = effectiveMessages.some(message =>
+            Array.isArray(message.content) && message.content.some(part => part.inlineData || part.fileData)
+          );
+          const compatibleModels = requiresVision
+            ? eligibleModels.filter(model => isOllamaVisionModel(model.name))
+            : eligibleModels;
+          if (compatibleModels.length === 0) {
+            throw new Error('OFFLINE_UNAVAILABLE: No installed vision-capable local model fits this device. Install a compatible local vision model explicitly.');
+          }
           const requestedModel = String(options.model || '').trim().replace(/^ollama:/i, '');
           if (requestedModel) {
             const installedMatch = discovery.discoveredModels.find(model =>
               model.name === requestedModel ||
               (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
             );
-            const eligibleMatch = eligibleModels.some(model =>
+            const eligibleMatch = compatibleModels.some(model =>
               model.name === requestedModel ||
               (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
             );
@@ -867,7 +876,7 @@ export class AIProviderPlatform {
               throw new Error(`OFFLINE_UNAVAILABLE: Requested local model needs an estimated ${estimate} GB, but this device currently has a safe model budget of ${hardware.usableRamBudgetGb} GB.`);
             }
           }
-          const modelName = resolveOllamaModel(options.model, eligibleModels);
+          const modelName = resolveOllamaModel(options.model, compatibleModels);
           assertOllamaMediaSupported(effectiveMessages, modelName);
           const apiMessages = [
             { role: 'system', content: sysPrompt },
