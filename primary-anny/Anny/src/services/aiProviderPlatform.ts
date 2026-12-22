@@ -810,7 +810,7 @@ export class AIProviderPlatform {
           const eligibleModels = filterLocalModelsByBudget(
             discovery.discoveredModels,
             hardware.usableRamBudgetGb
-          );
+          ).sort((a, b) => estimateLocalModelRamGb(b) - estimateLocalModelRamGb(a));
           if (eligibleModels.length === 0) {
             throw new Error(`OFFLINE_UNAVAILABLE: No installed local chat model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`);
           }
