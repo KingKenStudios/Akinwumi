@@ -102,7 +102,7 @@ Preview-session metadata lookups now have explicit owner-scoped and admin-gated 
 
 ### Remaining open issues
 
-- Audit-log IDs now use Node's cryptographic UUID v4 generator; a regression test verifies UUID format and uniqueness. Existing audit rows are not rewritten because their IDs remain valid primary keys.
+- Audit-log IDs now use Node's cryptographic UUID v4 generator; a regression test verifies UUID format and uniqueness. Existing audit rows are not rewritten because their IDs remain valid primary keys. Legacy private rows with owner `anonymous` are intentionally not reassigned to any account; owner-scoped APIs cannot read them as a normal user. If historical recovery is required, export/review must be performed by an authorized administrator and explicitly claimed by the rightful owner, never by automatic migration.
 - A real PostgreSQL integration test is still required for cross-tenant access, transaction rollback/commit, and concurrent write behavior. The S3 integration job does not test PostgreSQL.
 - Existing process-local memory isolation does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
 
