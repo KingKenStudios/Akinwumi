@@ -32,7 +32,7 @@ class OllamaManagerOfflineTests(unittest.TestCase):
 
     def test_model_over_safe_ram_budget_is_not_run(self):
         with patch.object(self.manager, "is_model_available", return_value=True), \
-             patch.object(self.manager, "_model_fits_current_hardware", return_value=False), \
+             patch.object(self.manager, "_resolve_safe_installed_model", return_value=(None, True, 1.5)), \
              patch("ollama_manager.ollama.generate") as generate:
             result = self.manager.run_prompt("test prompt", model="qwen2.5:32b")
         self.assertIn("RESOURCE_LIMIT", result)
