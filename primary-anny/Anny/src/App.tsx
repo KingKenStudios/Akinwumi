@@ -1577,7 +1577,7 @@ export function AnnyMainApp() {
                                    
                                    <div className="grid grid-cols-2 gap-2">
                                       <button 
-                                         onClick={() => alert("DESKTOP BUILD ENGINE:\n\n1. Download the Universal Bundle (.zip)\n2. Extract and open terminal in folder\n3. Run: npm install\n4. Run: npx nativefier --name \"Anny\" --icon public/logo.png --single-instance \"" + window.location.origin + "\"\n\nThis will generate a native .EXE or .APP folder instantly.")}
+                                         onClick={() => alert("DESKTOP BUILD ENGINE:\n\n1. Download the Universal Bundle (.zip)\n2. Extract and open terminal in folder\n3. Run: npm install\n4. Run: npx nativefier --name \"Akinwumi\" --icon public/logo.png --single-instance \"" + window.location.origin + "\"\n\nThis will generate a native .EXE or .APP folder instantly.")}
                                          className="p-2 bg-orange-500/10 border border-orange-500/20 rounded text-[7px] font-mono text-orange-400 uppercase hover:bg-orange-500/20 transition-all flex items-center justify-center gap-2"
                                       >
                                          <Monitor className="w-3 h-3" />
