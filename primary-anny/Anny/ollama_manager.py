@@ -1,5 +1,5 @@
 """
-ANNY - NEURAL OLLAMA MANAGER
+AKINWUMI - LOCAL OLLAMA MANAGER
 Filename: ollama_manager.py
 Description: Robust lifecycle management and inference orchestration for local Ollama models.
 """
@@ -30,7 +30,7 @@ class OllamaManager:
 
     def _setup_logging(self):
         logging.basicConfig(level=logging.INFO)
-        self.logger = logging.getLogger("Anny.OllamaManager")
+        self.logger = logging.getLogger("Akinwumi.OllamaManager")
 
     def ensure_ollama(self) -> bool:
         """
