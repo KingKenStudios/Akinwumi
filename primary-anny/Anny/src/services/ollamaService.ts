@@ -25,6 +25,16 @@ export interface OllamaDiscoveryResult {
   error?: string;
 }
 
+export function isLocalOllamaEndpoint(endpoint: string): boolean {
+  try {
+    const parsed = new URL(String(endpoint || '').trim());
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return ['localhost', '127.0.0.1', '::1'].includes(host);
+  } catch {
+    return false;
+  }
+}
+
 export function isOllamaChatModel(modelName: string): boolean {
   const name = String(modelName || '').toLowerCase();
   return Boolean(name) && !/(embed|embedding|rerank|reranker|whisper|asr|clip|tts|text-to-speech|speech)/.test(name);
@@ -58,8 +68,13 @@ export class OllamaDiscoveryService {
    */
   public async discoverAndTest(): Promise<OllamaDiscoveryResult> {
     const config = envConfigService.getConfig();
+    const allowRemoteEndpoint = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_REMOTE_OLLAMA === 'true';
+    const configuredEndpoint = config.ollamaBaseUrl &&
+      (allowRemoteEndpoint || isLocalOllamaEndpoint(config.ollamaBaseUrl))
+      ? config.ollamaBaseUrl
+      : '';
     const candidateEndpoints = Array.from(new Set([
-      config.ollamaBaseUrl,
+      configuredEndpoint,
       'http://127.0.0.1:11434',
       'http://localhost:11434'
     ])).filter(Boolean).map(endpoint => endpoint.replace(/\/+$/, ''));
