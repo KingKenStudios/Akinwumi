@@ -81,7 +81,7 @@ export const AnnyTopBar: React.FC<AnnyTopBarProps> = ({
                 ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 shadow-md shadow-purple-500/20 font-bold'
                 : 'text-slate-400 hover:text-white border-white/10 bg-[#0e1322]'
             }`}
-            title={isAutoSpeak ? "Akinwumi Auto-Speak: ENABLED (Click to Mute)" : "ANNY Auto-Speak: DISABLED (Click to Enable Auto-Talk)"}
+            title={isAutoSpeak ? "Akinwumi Auto-Speak: ENABLED (Click to Mute)" : "Akinwumi Auto-Speak: DISABLED (Click to Enable Auto-Talk)"}
           >
             {isAutoSpeak ? (
               <>
