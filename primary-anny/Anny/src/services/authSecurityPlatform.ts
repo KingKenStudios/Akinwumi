@@ -49,6 +49,9 @@ export class AuthSecurityPlatform {
 
   // Password Hashing (PBKDF2/SHA-512 with 120,000 iterations for v2; supports legacy 1000 iter)
   public hashPassword(password: string): string {
+    if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+      throw new Error('PASSWORD_INVALID: Password must contain between 1 and 1024 characters.');
+    }
     const salt = crypto.randomBytes(16).toString('hex');
     const iterations = 120000;
     const hash = crypto.pbkdf2Sync(password, salt, iterations, 64, 'sha512').toString('hex');
@@ -56,7 +59,7 @@ export class AuthSecurityPlatform {
   }
 
   public verifyPassword(password: string, combinedHash: string): boolean {
-    if (typeof password !== 'string' || password.length > 1024 || typeof combinedHash !== 'string' || combinedHash.length > 512) return false;
+    if (typeof password !== 'string' || password.length === 0 || password.length > 1024 || typeof combinedHash !== 'string' || combinedHash.length > 512) return false;
 
     // Accept only canonical, bounded work factors and fixed-length encodings.
     if (combinedHash.startsWith('v2$')) {
