@@ -3,20 +3,31 @@ ANNY - MODULE 03: LOCAL LLM INTERFACE
 Description: High-level wrapper for Ollama local inference.
 """
 
-import ollama
 from typing import Generator, Dict, Any, List
 import logging
 
 class OllamaClient:
     def __init__(self, default_model: str = "llama3.2"):
         self.default_model = default_model
-        self.logger = logging.getLogger("Anny.Ollama")
+        self.logger = logging.getLogger("Akinwumi.Ollama")
+
+    @staticmethod
+    def _load_client():
+        """Load the optional local Ollama SDK without breaking lightweight installs."""
+        try:
+            import ollama
+            return ollama
+        except ImportError:
+            return None
 
     def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
         """Synchronous chat completion."""
         target_model = model or self.default_model
         try:
-            response = ollama.chat(model=target_model, messages=messages)
+            client = self._load_client()
+            if client is None:
+                return "Error: Ollama Python package is not installed."
+            response = client.chat(model=target_model, messages=messages)
             return response['message']['content']
         except Exception as e:
             self.logger.error(f"Ollama chat error: {str(e)}")
@@ -26,7 +37,11 @@ class OllamaClient:
         """Streaming chat completion for better UX."""
         target_model = model or self.default_model
         try:
-            stream = ollama.chat(model=target_model, messages=messages, stream=True)
+            client = self._load_client()
+            if client is None:
+                yield "Error: Ollama Python package is not installed."
+                return
+            stream = client.chat(model=target_model, messages=messages, stream=True)
             for chunk in stream:
                 yield chunk['message']['content']
         except Exception as e:
@@ -36,15 +51,21 @@ class OllamaClient:
     def list_local_models(self) -> List[str]:
         """Returns a list of models currently present in the local vault."""
         try:
-            models_info = ollama.list()
+            client = self._load_client()
+            if client is None:
+                return []
+            models_info = client.list()
             return [m['name'] for m in models_info['models']]
         except Exception:
             return []
 
     def pull_model(self, model_name: str):
         """Downloads a neural matrix if not present."""
+        client = self._load_client()
+        if client is None:
+            raise RuntimeError("Ollama Python package is not installed.")
         print(f"Status: Synchronizing {model_name}...")
-        ollama.pull(model_name)
+        client.pull(model_name)
 
 if __name__ == "__main__":
     client = OllamaClient()
