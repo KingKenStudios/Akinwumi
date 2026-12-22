@@ -17,6 +17,8 @@ test('password verification rejects excessive work factors and malformed hash en
   assert.equal(authSecurityPlatform.verifyPassword(password, 'v2$120000$bad-salt$' + parts[3]), false);
   assert.equal(authSecurityPlatform.verifyPassword(password, valid + '$extra'), false);
   assert.equal(authSecurityPlatform.verifyPassword(password, 'x'.repeat(513)), false);
+  assert.equal(authSecurityPlatform.verifyPassword('x'.repeat(1025), valid), false);
+  assert.throws(() => authSecurityPlatform.hashPassword('x'.repeat(1025)), /PASSWORD_INVALID/);
 });
 
 test('malformed or tampered v2 encryption envelopes fail closed without CBC downgrade', () => {
@@ -25,4 +27,5 @@ test('malformed or tampered v2 encryption envelopes fail closed without CBC down
   const parts = encrypted.ciphertext.split(':');
   parts[3] = '0'.repeat(32);
   assert.throws(() => authSecurityPlatform.decryptSecret(parts.join(':'), encrypted.iv));
+  assert.throws(() => authSecurityPlatform.decryptSecret('v2:' + 'a'.repeat(131201), encrypted.iv), /ENCRYPTED_SECRET_INVALID/);
 });
