@@ -77,25 +77,29 @@ export async function ensureGuestSessionToken(forceRefresh = false): Promise<str
  */
 export async function getAuthHeaders(extraHeaders?: HeadersInit): Promise<Headers> {
   const headers = new Headers(extraHeaders || {});
-  try {
-    if (!headers.has('Authorization')) {
-      const user = auth?.currentUser;
-      if (user) {
-        clearGuestSession();
-        const token = await user.getIdToken();
-        if (token) {
-          headers.set('Authorization', `Bearer ${token}`);
-        }
-      } else {
-        const guestToken = await ensureGuestSessionToken(false);
-        if (guestToken) {
-          headers.set('Authorization', `Bearer ${guestToken}`);
-        }
-      }
+  if (headers.has('Authorization')) return headers;
+
+  const user = auth?.currentUser;
+  if (user) {
+    try {
+      clearGuestSession();
+      const token = await user.getIdToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    } catch {
+      // If cloud identity refresh is unavailable offline, use a separately
+      // signed guest session rather than blocking access to the local server.
     }
-  } catch {
-    // Allow fallback when token acquisition is temporarily unavailable
   }
+
+  if (!headers.has('Authorization')) {
+    try {
+      const guestToken = await ensureGuestSessionToken(false);
+      if (guestToken) headers.set('Authorization', `Bearer ${guestToken}`);
+    } catch {
+      // Local guest bootstrap may also be unavailable during server startup.
+    }
+  }
+
   return headers;
 }
 
