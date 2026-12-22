@@ -87,7 +87,7 @@ export const AnnyPromptComposer: React.FC<AnnyPromptComposerProps> = ({
   onSend,
   onStop,
   isWorking,
-  placeholder = 'Ask Anny to design, engineer, analyze, or build...',
+  placeholder = 'Ask Akinwumi to design, engineer, analyze, or build...',
   variant = 'main',
   theme = 'dark',
   attachedFiles,
@@ -448,7 +448,7 @@ export const AnnyPromptComposer: React.FC<AnnyPromptComposerProps> = ({
           <button
             type="button"
             onClick={onToggleProTools}
-            aria-label="Open ANNY Pro Tools"
+            aria-label="Open Akinwumi Pro Tools"
             aria-expanded={isProToolsActive}
             data-testid="pro-tools-btn"
             className={`min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
