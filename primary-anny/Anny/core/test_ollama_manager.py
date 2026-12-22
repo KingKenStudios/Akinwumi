@@ -18,14 +18,14 @@ class OllamaManagerOfflineTests(unittest.TestCase):
     def test_missing_model_never_triggers_automatic_download(self):
         with patch.object(self.manager, "is_model_available", return_value=False), \
              patch.object(self.manager, "pull_model") as pull, \
-             patch("ollama_manager.ollama.generate") as generate:
+             patch.object(self.manager.client, "generate") as generate:
             result = self.manager.run_prompt("test prompt", model="llama3.2:3b")
         self.assertIn("OFFLINE_UNAVAILABLE", result)
         pull.assert_not_called()
         generate.assert_not_called()
 
     def test_explicit_pull_requires_download_opt_in(self):
-        with patch("ollama_manager.ollama.pull") as pull:
+        with patch.object(self.manager.client, "pull") as pull:
             with self.assertRaisesRegex(RuntimeError, "MODEL_DOWNLOAD_DISABLED"):
                 self.manager.pull_model("llama3.2:3b")
         pull.assert_not_called()
