@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -186,6 +187,61 @@ test('stopping a preview persists capability revocation across runtime restart',
     await assert.rejects(
       () => restartedRuntime.serveIsolatedPreviewHtml(previewId, beforeStop.capabilityToken),
       /PREVIEW_SESSION_STOPPED/
+    );
+  } finally {
+    singleton.pool = originalPool;
+    if (originalDataDir === undefined) delete process.env.ANNY_DATA_DIR;
+    else process.env.ANNY_DATA_DIR = originalDataDir;
+    if (originalSessionSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = originalSessionSecret;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rotating the preview capability secret invalidates previously issued URLs', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anny-preview-secret-rotation-'));
+  const originalDataDir = process.env.ANNY_DATA_DIR;
+  const originalSessionSecret = process.env.SESSION_SECRET;
+  const singleton = projectPersistenceService as any;
+  const originalPool = singleton.pool;
+  const previewId = 'prev_0123456789abcdef01234567';
+
+  try {
+    process.env.ANNY_DATA_DIR = directory;
+    process.env.SESSION_SECRET = crypto.randomBytes(48).toString('base64url');
+    singleton.pool = null;
+    projectPersistenceService.setPersistencePathForTests(path.join(directory, 'projects.json'));
+    await projectPersistenceService.upsertProject({
+      projectId: 'preview-secret-project',
+      ownerUserId: 'tenant-a',
+      name: 'Preview secret project',
+      files: { '/src/App.tsx': 'export default function App(){ return null; }' }
+    });
+    const updatedAt = new Date().toISOString();
+    await projectPersistenceService.upsertPreviewSession({
+      previewId,
+      projectId: 'preview-secret-project',
+      ownerUserId: 'tenant-a',
+      name: 'Preview secret project',
+      version: 1,
+      status: 'RUNNING',
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+      entryFile: '/src/App.tsx',
+      startedAt: updatedAt,
+      updatedAt,
+      capabilityExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      capabilityRevokedAt: null
+    });
+
+    const firstRuntime = createPreviewRuntimeForRestoreTest();
+    const first = await firstRuntime.getPreviewSessionStatus(previewId, 'tenant-a', false);
+    process.env.SESSION_SECRET = crypto.randomBytes(48).toString('base64url');
+    const rotatedRuntime = createPreviewRuntimeForRestoreTest();
+    const rotated = await rotatedRuntime.getPreviewSessionStatus(previewId, 'tenant-a', false);
+    assert.notEqual(rotated.capabilityToken, first.capabilityToken);
+    await assert.rejects(
+      () => rotatedRuntime.serveIsolatedPreviewHtml(previewId, first.capabilityToken),
+      /UNAUTHORIZED_PREVIEW_CAPABILITY/
     );
   } finally {
     singleton.pool = originalPool;
