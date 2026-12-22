@@ -959,11 +959,17 @@ export class AIProviderPlatform {
   // Embeddings generation. No synthetic vectors or silent provider substitution are allowed.
   public async embeddings(text: string, provider?: AIProviderId): Promise<{ embedding: number[]; provider: AIProviderId }> {
     const config = envConfigService.getConfig();
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal && provider && provider !== 'ollama') {
+      throw new Error(`OFFLINE_UNAVAILABLE: Embedding provider "${provider}" is blocked by the selected local execution policy.`);
+    }
     const configuredEmbeddingProvider = config.embeddingProvider || 'auto';
-    const selectedProvider: AIProviderId = provider ||
+    const selectedProvider: AIProviderId = strictLocal ? 'ollama' : (provider ||
       (configuredEmbeddingProvider === 'ollama' ? 'ollama' :
         configuredEmbeddingProvider === 'gemini' ? 'gemini' :
-          config.geminiApiKey ? 'gemini' : 'ollama');
+          config.geminiApiKey ? 'gemini' : 'ollama'));
 
     if (selectedProvider === 'gemini') {
       if (!config.geminiApiKey) {
@@ -1022,9 +1028,11 @@ export class AIProviderPlatform {
   public async imageGeneration(options: ImageGenOptions): Promise<ImageGenResult & { url?: string; mimeType?: string }> {
     const { creativeGenerationService } = await import('./creativeGenerationService');
     const { normalizeImageSource } = await import('../creative/mediaNormalization');
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
     const result = await creativeGenerationService.generateCreativeImage({
       prompt: options.prompt,
       aspectRatio: options.aspectRatio || '1:1',
+      ...(executionPolicy.mode === 'OFFLINE_ONLY' ? { providerPreference: 'local-vector-svg' } : {}),
     });
 
     const normalized = normalizeImageSource({
@@ -1056,6 +1064,7 @@ export class AIProviderPlatform {
       prompt: options.prompt,
       durationSeconds: options.durationSeconds || 8,
       aspectRatio: options.aspectRatio || '16:9',
+      ...(providerRegistryService.getExecutionMode() === 'OFFLINE_ONLY' ? { providerOverride: 'offline' } : {}),
     });
 
     // If an active render job was queued/started, poll up to 30s for completion so callers receive either playable media or honest terminal/in-progress status
@@ -1086,7 +1095,7 @@ export class AIProviderPlatform {
     const res = await creativeGenerationService.generateCreativeAudio({
       prompt: options.prompt,
       type: options.type || 'MUSIC',
-      mode: options.mode || 'auto',
+      mode: providerRegistryService.getExecutionMode() === 'OFFLINE_ONLY' ? 'offline' : (options.mode || 'auto'),
     });
     return {
       audioUrl: res.audioUrl || '',
@@ -1105,6 +1114,9 @@ export class AIProviderPlatform {
   public async transcribe(audio: Buffer | Blob, options: { model?: string; language?: string } = {}, provider: AIProviderId = 'groq'): Promise<{ text: string; provider: AIProviderId }> {
     const config = envConfigService.getConfig();
     const startTime = Date.now();
+    if (providerRegistryService.getExecutionMode() === 'OFFLINE_ONLY' && provider !== 'ollama') {
+      throw new Error('OFFLINE_UNAVAILABLE: Cloud speech transcription is blocked in OFFLINE_ONLY mode. Use the local STT service.');
+    }
 
     try {
       if (provider === 'groq' && config.groqApiKey) {
