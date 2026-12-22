@@ -93,3 +93,15 @@ describe('PostgreSQL tenant-scoped repository operations', () => {
     assert.equal(calls[0].params[1], 'tenant-a');
   });
 });
+
+
+test('cross-tenant studio listing requires explicit administrator authorization', async () => {
+  const { platform, calls } = createScopedPlatform();
+  await assert.rejects(
+    () => platform.listAllForAdmin('studio_records', false),
+    /FORBIDDEN_ADMIN_SCOPE/
+  );
+  await platform.listAllForAdmin('studio_records', true, 40);
+  assert.match(calls[0].sql, /FROM studio_records ORDER BY created_at DESC, id DESC LIMIT \$1/);
+  assert.deepEqual(calls[0].params, [40]);
+});
