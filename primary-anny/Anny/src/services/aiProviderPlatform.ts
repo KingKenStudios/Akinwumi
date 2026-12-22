@@ -186,7 +186,7 @@ export class AIProviderPlatform {
         cfg.anthropicApiKey || cfg.openrouterApiKey || cfg.xaiApiKey || cfg.mistralApiKey ||
         cfg.togetherApiKey || cfg.fireworksApiKey
       );
-      if (anyConfigured && providerRegistryService.getExecutionMode() !== 'OFFLINE_ONLY') {
+      if (anyConfigured && !this.isStrictLocalExecution()) {
         void this.refreshHealthChecks();
       }
     }
@@ -207,14 +207,14 @@ export class AIProviderPlatform {
 
   public async refreshHealthChecks(): Promise<Record<AIProviderId, ProviderHealth>> {
     const config = envConfigService.getConfig();
-    const configuredMode = providerRegistryService.getExecutionMode();
+    const strictLocal = this.isStrictLocalExecution();
     const providers: AIProviderId[] = ['gemini', 'openai', 'anthropic', 'deepseek', 'qwen', 'groq', 'huggingface', 'openrouter', 'xai', 'mistral', 'together', 'fireworks', 'ollama'];
 
     await Promise.all(providers.map(async (p) => {
       const startTime = Date.now();
 
       // Preserve a complete health map without making any cloud requests offline.
-      if (configuredMode === 'OFFLINE_ONLY' && p !== 'ollama') {
+      if (strictLocal && p !== 'ollama') {
         this.healthMap.set(p, {
           provider: p,
           status: 'OFFLINE',
