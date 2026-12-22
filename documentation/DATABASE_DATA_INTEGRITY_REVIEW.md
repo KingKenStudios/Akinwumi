@@ -1,7 +1,7 @@
 # Akinwumi Database and Data-Integrity Review
 
 Review target: `feat/adaptive-multilaptop-runtime`  
-Review baseline: `d8f9420a2b7a1fdf20987021b892fe512a6b84f0`  
+Review baseline: `cbca1ebb26a8f34cc303aa84676e5441acedfc2a`  
 Date: 2026-12-22  
 Status: **Memory isolation, owner-scoped project/preview access, transaction-client binding, UUID audit IDs, preview capability expiry/revocation, compare-and-set preview lifecycle transitions, and refresh-session identity binding are implemented on the development branch. Regression coverage has been added for tenant access, preview stop/refresh races, and auth identity mismatches. CI for the newest code changes is in progress; do not treat this review as a final release sign-off.**
 
@@ -82,7 +82,7 @@ Regression tests cover two authenticated identities and isolated unauthenticated
 
 The repository now provides `findByIdForOwner`, `listForOwner`, and `deleteForOwner` for private `memory_items` and `studio_records`. Durable queries put `owner_user_id` (and memory scope where applicable) directly in SQL before rows are returned. The previous unscoped `findById`, `query`, and `delete` methods now fail closed for these private tables. A separate `listAllForAdmin` method requires an explicit administrator authorization flag.
 
-Private memory and studio inserts now reject missing or `anonymous` owners. Memory scope/owner defaults are removed from the schema bootstrap. Insert IDs use cryptographic UUIDs, and create operations no longer use `ON CONFLICT DO UPDATE` to overwrite existing rows.
+Private memory and studio inserts now reject missing or `anonymous` owners. Memory scope/owner defaults are removed from the schema bootstrap. Insert IDs use cryptographic UUIDs, and create operations no longer use `ON CONFLICT DO UPDATE` to overwrite existing rows. Generic `update()` is also blocked for private `memory_items` and `studio_records` in both durable and volatile modes until an owner-scoped update operation exists; a regression test verifies the in-memory row is unchanged after a rejected unscoped update.
 
 Call sites were migrated: learning-memory retrieval and deletion use owner-scoped APIs; the studio-record API uses owner-scoped listing for normal users and the explicit admin method for administrators; specialist pipeline traces are not persisted unless a server-verified authenticated user ID is present in the canonical execution context.
 
