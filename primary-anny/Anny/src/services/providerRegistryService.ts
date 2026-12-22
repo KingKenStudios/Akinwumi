@@ -84,7 +84,9 @@ export interface ModelDefinition {
 
 export class ProviderRegistryService {
   private static instance: ProviderRegistryService;
-  private currentMode: ExecutionMode = 'AUTO';
+  // Offline is the safe default: cloud providers are never contacted unless
+  // the operator explicitly changes the execution mode.
+  private currentMode: ExecutionMode = 'OFFLINE_ONLY';
   private allowCloudFallbackInLocalFirst: boolean = false;
   private providerRegistry: Map<AIProviderId, ProviderDefinition> = new Map();
   private modelRegistry: Map<string, ModelDefinition> = new Map();
