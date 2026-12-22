@@ -224,16 +224,20 @@ class CreativeGenerationService {
   private audioAssets: Map<string, StoredAudioAsset> = new Map();
   private customVideoAdapter: VideoProviderAdapter | null = null;
   private customImageAdapter: ImageProviderAdapter | null = null;
+  private customVideoAdapterOfflineTestTrusted = false;
+  private customImageAdapterOfflineTestTrusted = false;
 
   /**
    * Test hook for injecting a deterministic provider adapter during automated verification.
    */
   public setCustomVideoAdapterForTests(adapter: VideoProviderAdapter | null): void {
     this.customVideoAdapter = adapter;
+    this.customVideoAdapterOfflineTestTrusted = Boolean(adapter);
   }
 
   public setCustomImageAdapterForTests(adapter: ImageProviderAdapter | null): void {
     this.customImageAdapter = adapter;
+    this.customImageAdapterOfflineTestTrusted = Boolean(adapter);
   }
 
   private storeImageAsset(asset: StoredImageAsset): string {
@@ -676,8 +680,8 @@ class CreativeGenerationService {
       (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
     if (strictLocal) req = { ...req, providerPreference: 'local-vector-svg' };
 
-    // Custom adapters are test hooks and are not trusted as offline-capable in production.
-    const customImageAdapter = strictLocal && process.env.NODE_ENV !== 'test'
+    // Only adapters registered through the explicit test hook are trusted in strict local mode.
+    const customImageAdapter = strictLocal && !this.customImageAdapterOfflineTestTrusted
       ? null
       : this.customImageAdapter;
 
@@ -1602,7 +1606,9 @@ Provide 3 coherent shots totaling ~${duration} seconds in ${aspectRatio} aspect 
     }
 
     // 2. Check if real video provider is actually configured
-    const hasVideoProvider = req.providerOverride !== 'offline' && (Boolean(getGeminiApiKey()) || Boolean(this.customVideoAdapter));
+    const hasTrustedOfflineTestAdapter = Boolean(this.customVideoAdapter && this.customVideoAdapterOfflineTestTrusted);
+    const hasVideoProvider = hasTrustedOfflineTestAdapter ||
+      (req.providerOverride !== 'offline' && (Boolean(getGeminiApiKey()) || Boolean(this.customVideoAdapter)));
     if (!hasVideoProvider) {
       const unconfiguredJob: VideoJobRecord = {
         jobId,
