@@ -4457,11 +4457,33 @@ async function startServer() {
         if (Array.isArray(history)) {
           for (const h of history) {
             const role = h.role === 'model' || h.role === 'assistant' ? 'assistant' : 'user';
-            const text = h.parts?.[0]?.text || h.content || '';
-            if (text.trim()) localMessages.push({ role, content: text });
+            const historyParts = Array.isArray(h.parts)
+              ? h.parts.filter((part: any) => part?.text || part?.inlineData || part?.fileData)
+              : [];
+            const historyText = h.content || historyParts.map((part: any) => part.text || '').join('\n');
+            const content = historyParts.length > 0 ? historyParts : historyText;
+            if ((typeof content === 'string' && content.trim()) || (Array.isArray(content) && content.length > 0)) {
+              localMessages.push({ role, content });
+            }
           }
         }
-        localMessages.push({ role: 'user', content: String(prompt || '') });
+        const promptParts: any[] = [{ text: String(prompt || '') }];
+        if (Array.isArray(images)) {
+          for (const image of images) {
+            if (image?.data) {
+              promptParts.push({
+                inlineData: {
+                  mimeType: image.mimeType || 'image/jpeg',
+                  data: image.data,
+                },
+              });
+            }
+          }
+        }
+        localMessages.push({
+          role: 'user',
+          content: promptParts.length > 1 ? promptParts : promptParts[0].text,
+        });
         const result = await enterpriseModelRouter.executeRoutedChat(
           localMessages,
           { taskCategory: 'general', preferOffline: true },
