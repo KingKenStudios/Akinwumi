@@ -3586,12 +3586,35 @@ async function startServer() {
   });
 
   app.post("/api/sahara/translate", requireAuth(), async (req, res) => {
-    const { text, from, to } = req.body;
-    
-    // Preference order: 1. Specialized Nigerian Llama-70b (Free on Groq), 2. Meta MMS pattern
-    const key = process.env.GROQ_API_KEY;
-    
+    const { text, from, to } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'Text to translate is required.' });
+    }
+
+    const execPolicy = providerRegistryService.getExecutionPolicy();
     try {
+      if (execPolicy.mode === 'OFFLINE_ONLY') {
+        const localResult = await aiProviderPlatform.chat(
+          [
+            {
+              role: 'system',
+              content: `Translate from ${from || 'auto-detect'} to ${to || 'English'}. Specialize in Nigerian Pidgin, Yoruba, Igbo and Hausa. Return only the translation.`,
+            },
+            { role: 'user', content: text },
+          ],
+          { offlineOnly: true, disableCloudFallback: true, preserveStructured: true },
+          'ollama'
+        );
+        return res.json({
+          translatedText: localResult.content,
+          engine: 'ollama-local',
+          provider: localResult.provider,
+          model: localResult.model,
+        });
+      }
+
+      // Online providers are considered only when an explicit non-offline mode is configured.
+      const key = process.env.GROQ_API_KEY;
       if (key) {
         const response = await axios.post("https://api.groq.com/openai/v1/chat/completions", {
           model: "llama-3.3-70b-versatile",
@@ -3612,8 +3635,8 @@ async function startServer() {
         return res.json({ translatedText: response.data.choices[0].message.content, engine: "sahara-llama" });
       }
       
-      // Fallback or explicit Google pattern mentioned by user
-      res.status(500).json({ error: "Translation brain unavailable" });
+      // No cloud fallback is implicit when the selected provider is unavailable.
+      res.status(503).json({ error: "Translation provider unavailable for the selected execution mode." });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -3948,11 +3971,33 @@ async function startServer() {
         });
       }
       const protectedResult = extractProtectedTokens(String(text));
+      const execPolicy = providerRegistryService.getExecutionPolicy();
       const geminiKey = process.env.GEMINI_API_KEY?.trim();
       let translatedMasked = protectedResult.maskedText;
       let strategy = 'CODE_PRESERVING_DIRECT_NEURAL';
 
-      if (geminiKey) {
+      if (execPolicy.mode === 'OFFLINE_ONLY') {
+        const localResult = await aiProviderPlatform.chat(
+          [
+            {
+              role: 'system',
+              content: `Translate directly from ${sourceLanguage} to ${targetLanguage}. Preserve every __ANNY_TOKEN_N__ placeholder verbatim. Return ONLY the translation.`,
+            },
+            { role: 'user', content: protectedResult.maskedText },
+          ],
+          { offlineOnly: true, disableCloudFallback: true, temperature: 0.1, preserveStructured: true },
+          'ollama'
+        );
+        if (localResult?.content?.trim()) {
+          translatedMasked = localResult.content.trim();
+          strategy = 'OLLAMA_LOCAL_TOKEN_SAFE';
+        } else {
+          return res.status(503).json({
+            success: false,
+            error: 'OFFLINE_UNAVAILABLE: Local translation returned no content.',
+          });
+        }
+      } else if (geminiKey) {
         const ai = new GoogleGenAI({ apiKey: geminiKey });
         const prompt = [
           `Translate the following text directly from ${sourceLanguage} to ${targetLanguage}.`,
