@@ -112,6 +112,8 @@ export class MemoryEngine {
   private readonly localScopeId = `local:${Date.now()}:${Math.random().toString(36).slice(2)}`;
   private readonly memoryScopes = new Map<string, MemoryScope>();
 
+  constructor(private readonly resolveAuthenticatedUid: () => string | null = () => auth?.currentUser?.uid || null) {}
+
   /**
    * Every in-memory tier is partitioned by the currently authenticated Firebase UID.
    * Unauthenticated local work gets a private per-engine scope, never a shared
@@ -119,7 +121,7 @@ export class MemoryEngine {
    * switch cannot keep reading the previous user's active maps.
    */
   private getScope(): MemoryScope {
-    const uid = auth?.currentUser?.uid;
+    const uid = this.resolveAuthenticatedUid();
     const scopeId = typeof uid === 'string' && uid.trim()
       ? `user:${uid.trim()}`
       : this.localScopeId;
