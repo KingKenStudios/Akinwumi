@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { defaultPreviewCapabilityExpiry } from './previewCapabilityUtils';
 
 export type ProjectBuildStatus = 'IDLE' | 'BUILDING' | 'READY' | 'FAILED';
 export type ProjectPreviewStatus = 'STOPPED' | 'STARTING' | 'RUNNING' | 'ERROR';
@@ -53,6 +54,8 @@ export interface PersistedPreviewSession {
   lastError?: string | null;
   startedAt: string;
   updatedAt: string;
+  capabilityExpiresAt?: string;
+  capabilityRevokedAt?: string | null;
 }
 
 export interface UpsertProjectInput {
@@ -205,8 +208,22 @@ export class ProjectPersistenceService {
           entry_file VARCHAR(260) NOT NULL,
           last_error TEXT,
           started_at TIMESTAMP WITH TIME ZONE NOT NULL,
-          updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+          updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+          capability_expires_at TIMESTAMP WITH TIME ZONE,
+          capability_revoked_at TIMESTAMP WITH TIME ZONE
         );
+        ALTER TABLE anny_preview_sessions
+          ADD COLUMN IF NOT EXISTS capability_expires_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE anny_preview_sessions
+          ADD COLUMN IF NOT EXISTS capability_revoked_at TIMESTAMP WITH TIME ZONE;
+        UPDATE anny_preview_sessions
+          SET capability_expires_at = updated_at + INTERVAL '24 hours'
+          WHERE capability_expires_at IS NULL;
+        UPDATE anny_preview_sessions
+          SET capability_revoked_at = updated_at
+          WHERE status = 'STOPPED' AND capability_revoked_at IS NULL;
+        ALTER TABLE anny_preview_sessions
+          ALTER COLUMN capability_expires_at SET NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_anny_preview_sessions_owner
           ON anny_preview_sessions(owner_user_id, updated_at DESC);
       `);
@@ -260,7 +277,12 @@ export class ProjectPersistenceService {
           session.ownerUserId.length > 0 &&
           ['STARTING', 'RUNNING', 'STOPPED', 'ERROR'].includes(session.status)
         ) {
-          this.previewSessions.set(session.previewId, session);
+          const updatedAt = typeof session.updatedAt === 'string' ? session.updatedAt : new Date(0).toISOString();
+          this.previewSessions.set(session.previewId, {
+            ...session,
+            capabilityExpiresAt: session.capabilityExpiresAt || defaultPreviewCapabilityExpiry(updatedAt),
+            capabilityRevokedAt: session.capabilityRevokedAt ?? (session.status === 'STOPPED' ? updatedAt : null)
+          });
         }
       }
     } catch (err: any) {
@@ -444,7 +466,9 @@ export class ProjectPersistenceService {
       entryFile: String(row.entry_file || '/src/App.tsx'),
       lastError: row.last_error || null,
       startedAt: toIso(row.started_at),
-      updatedAt: toIso(row.updated_at)
+      updatedAt: toIso(row.updated_at),
+      capabilityExpiresAt: row.capability_expires_at ? toIso(row.capability_expires_at) : defaultPreviewCapabilityExpiry(toIso(row.updated_at)),
+      capabilityRevokedAt: row.capability_revoked_at ? toIso(row.capability_revoked_at) : null
     };
   }
 
@@ -473,7 +497,9 @@ export class ProjectPersistenceService {
       entryFile: String(input.entryFile || '/src/App.tsx').slice(0, 260),
       lastError: input.lastError ? String(input.lastError).slice(0, 1000) : null,
       startedAt: input.startedAt || new Date().toISOString(),
-      updatedAt: input.updatedAt || new Date().toISOString()
+      updatedAt: input.updatedAt || new Date().toISOString(),
+      capabilityExpiresAt: input.capabilityExpiresAt || defaultPreviewCapabilityExpiry(input.updatedAt || new Date().toISOString()),
+      capabilityRevokedAt: input.capabilityRevokedAt ?? (input.status === 'STOPPED' ? (input.updatedAt || new Date().toISOString()) : null)
     };
 
     if (this.pool) {
@@ -483,17 +509,19 @@ export class ProjectPersistenceService {
       try {
         const result = await this.pool.query(
           `INSERT INTO anny_preview_sessions
-            (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, last_error, started_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, last_error, started_at, updated_at, capability_expires_at, capability_revoked_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
            ON CONFLICT (project_id) DO UPDATE SET
              preview_id=EXCLUDED.preview_id, name=EXCLUDED.name, version=EXCLUDED.version,
              status=EXCLUDED.status, runtime_mode=EXCLUDED.runtime_mode, entry_file=EXCLUDED.entry_file,
-             last_error=EXCLUDED.last_error, updated_at=EXCLUDED.updated_at
+             last_error=EXCLUDED.last_error, updated_at=EXCLUDED.updated_at,
+             capability_expires_at=EXCLUDED.capability_expires_at,
+             capability_revoked_at=EXCLUDED.capability_revoked_at
            WHERE anny_preview_sessions.owner_user_id = EXCLUDED.owner_user_id
            RETURNING preview_id`,
           [record.previewId, record.projectId, record.ownerUserId, record.name, record.version,
             record.status, record.runtimeMode, record.entryFile, record.lastError,
-            record.startedAt, record.updatedAt]
+            record.startedAt, record.updatedAt, record.capabilityExpiresAt, record.capabilityRevokedAt]
         );
         if (Number(result.rowCount || 0) === 0) throw new Error('FORBIDDEN_PREVIEW_OWNERSHIP');
       } catch (error: any) {
