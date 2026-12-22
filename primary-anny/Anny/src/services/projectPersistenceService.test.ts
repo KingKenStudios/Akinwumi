@@ -430,3 +430,40 @@ test('PostgreSQL project lookup applies owner predicate before returning project
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('preview-session reads are tenant-scoped and admin access is explicit', async () => {
+  const fixture = createIsolatedService();
+  try {
+    await fixture.service.upsertProject({
+      projectId: 'preview-owner-project',
+      ownerUserId: 'tenant-a',
+      name: 'Tenant A preview project',
+      files: { '/src/App.tsx': 'export default function App() { return null; }' }
+    });
+    const preview = await fixture.service.upsertPreviewSession({
+      previewId: 'prev_0123456789abcdef01234567',
+      projectId: 'preview-owner-project',
+      ownerUserId: 'tenant-a',
+      name: 'Tenant A preview',
+      version: 1,
+      status: 'RUNNING',
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+      entryFile: '/src/App.tsx',
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+
+    assert.equal(await fixture.service.getPreviewSessionByIdForOwner(preview.previewId, 'tenant-b'), null);
+    assert.equal((await fixture.service.getPreviewSessionByIdForOwner(preview.previewId, 'tenant-a'))?.ownerUserId, 'tenant-a');
+    assert.equal(await fixture.service.getPreviewSessionByProjectIdForOwner('preview-owner-project', 'tenant-b'), null);
+    assert.equal((await fixture.service.getPreviewSessionByProjectIdForOwner('preview-owner-project', 'tenant-a'))?.previewId, preview.previewId);
+    await assert.rejects(
+      () => fixture.service.getPreviewSessionByIdForAdmin(preview.previewId, false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+    assert.equal((await fixture.service.getPreviewSessionByIdForAdmin(preview.previewId, true))?.ownerUserId, 'tenant-a');
+  } finally {
+    fixture.cleanup();
+  }
+});
