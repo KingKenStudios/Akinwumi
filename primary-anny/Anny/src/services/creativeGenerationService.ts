@@ -33,6 +33,7 @@ import {
 import { generateVectorLogoBundle } from '../creative/LogoGenerationPipeline';
 import { attachCanonicalImageFields } from '../creative/mediaNormalization';
 import { synthesizeLocalWavAudio } from '../creative/localAudioSynthEngine';
+import { providerRegistryService } from './providerRegistryService';
 import { buildEnhancedPrompt } from '../creative/PromptEnhancer';
 import type {
   ActiveArtifactContext,
@@ -670,6 +671,11 @@ class CreativeGenerationService {
    * Main unified Image Generation, Multi-Option Gallery, Non-Destructive Editing & Logo Pipeline entry point.
    */
   public async generateCreativeImage(req: CreativeImageRequest): Promise<CreativeImageResult> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) req = { ...req, providerPreference: 'local-vector-svg' };
+
     const artifactId = `art_img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
 
@@ -1187,6 +1193,11 @@ class CreativeGenerationService {
    * Builds a genuine multi-shot Video Production Plan / Storyboard (never misrepresented as a rendered video).
    */
   public async createVideoProductionPlan(req: CreativeVideoRequest): Promise<VideoProductionPlan> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) req = { ...req, providerOverride: 'offline' };
+
     const classification = classifyCreativeIntent(req.prompt);
     const category =
       req.category ||
@@ -1508,6 +1519,11 @@ Provide 3 coherent shots totaling ~${duration} seconds in ${aspectRatio} aspect 
    * - If configured -> returns QUEUED/GENERATING immediately and executes real render + full MP4 box validation.
    */
   public async startVideoJob(req: CreativeVideoRequest): Promise<VideoJobRecord> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) req = { ...req, providerOverride: 'offline' };
+
     const jobId = `vid_job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
 
@@ -1783,6 +1799,11 @@ Provide 3 coherent shots totaling ~${duration} seconds in ${aspectRatio} aspect 
     ownerUserId?: string;
     ownerOrgId?: string;
   }): Promise<CreativeAudioResult> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) params = { ...params, mode: 'offline' };
+
     const cleanPrompt = (params.prompt || '').trim();
     const audioType: AudioGenerationType = params.type || 'MUSIC';
     const mode = params.mode || 'auto';
