@@ -122,6 +122,27 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
     );
     assert.equal((await projectStore.getPreviewSessionByIdForAdmin(previewId, true))?.ownerUserId, 'tenant-a');
 
+    projectStore.projectWriteLocks = new Map();
+    projectStore.getProjectById = async () => ({ projectId: 'project-a', ownerUserId: 'tenant-a', name: 'Tenant A preview' });
+    const originalPreview = await projectStore.getPreviewSessionByIdForOwner(previewId, 'tenant-a');
+    const stoppedAt = new Date(Date.parse(originalPreview.updatedAt) + 1000).toISOString();
+    await projectStore.compareAndSetPreviewSession({
+      ...originalPreview,
+      status: 'STOPPED',
+      updatedAt: stoppedAt,
+      capabilityRevokedAt: stoppedAt
+    }, originalPreview.updatedAt);
+    await assert.rejects(
+      () => projectStore.compareAndSetPreviewSession({
+        ...originalPreview,
+        status: 'RUNNING',
+        updatedAt: new Date(Date.parse(stoppedAt) + 1000).toISOString(),
+        capabilityRevokedAt: null
+      }, originalPreview.updatedAt),
+      /PREVIEW_SESSION_CONCURRENT_MODIFICATION/
+    );
+    assert.equal((await projectStore.getPreviewSessionByIdForOwner(previewId, 'tenant-a'))?.status, 'STOPPED');
+
     await assert.rejects(() => platform.listAllForAdmin('studio_records', false), /FORBIDDEN_ADMIN_SCOPE/);
     assert.equal((await platform.listAllForAdmin('studio_records', true)).length, 2);
 
