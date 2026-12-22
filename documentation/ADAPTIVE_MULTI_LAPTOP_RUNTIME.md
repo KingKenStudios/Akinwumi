@@ -40,7 +40,7 @@ These are starting estimates, not guaranteed performance classes. The model cata
 
 The Node server refreshes host total RAM, currently free RAM, and logical CPU count before API requests. The TypeScript model router uses that live snapshot to classify the host and filter installed Ollama models against a conservative RAM estimate. Ollama's reported model file size is preferred; parameter count and quantization are fallback inputs. Unknown model sizes receive a conservative estimate. Browser-only execution uses coarse `navigator.deviceMemory` and CPU hints because browsers do not expose exact free RAM.
 
-The Python adaptive profiler and TypeScript router are separate runtime entry points but follow the same safety principle: choose only an installed local model that fits the current estimated budget. Both fail closed rather than silently switching to cloud inference.
+The Python adaptive profiler and TypeScript router are separate runtime entry points but follow the same safety principle: choose only an installed local model that fits the current estimated budget. Both fail closed rather than silently switching to cloud inference. Ollama discovery accepts loopback endpoints by default. A remote/LAN Ollama host is rejected unless the operator explicitly sets `ANNY_ALLOW_REMOTE_OLLAMA=true`; this is an opt-in network dependency, not the default.
 
 ## Current limitations
 
@@ -48,7 +48,7 @@ The Python adaptive profiler and TypeScript router are separate runtime entry po
 - Model IDs and RAM estimates require verification against the supported Ollama/model-runtime versions and actual quantized files.
 - The first automated tests exercise injected hardware profiles. They do not replace physical testing on low-, mid- and high-spec laptops.
 - The app's other Python and TypeScript inference paths still need a complete audit to ensure every route obeys the same offline policy.
-- Offline network isolation, model installation UX, storage-volume selection, Windows/macOS/Linux packaging, and real inference benchmarks remain follow-up work.
+- OS-level outbound-network isolation, model installation UX, storage-volume selection, Windows/macOS/Linux packaging, and real inference benchmarks remain follow-up work. OFFLINE_ONLY blocks cloud inference and online provider probes in the app; it is not a firewall and does not prevent unrelated operating-system or application components from using the network.
 
 ## Verification
 
