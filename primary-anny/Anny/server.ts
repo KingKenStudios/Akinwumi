@@ -116,7 +116,7 @@ function refreshAdaptiveHostHardwareSnapshot() {
 refreshAdaptiveHostHardwareSnapshot();
 
 function isStrictLocalExecutionPolicy(policy: { mode: string; allowCloudFallbackInLocalFirst?: boolean }): boolean {
-  return isStrictLocalExecutionPolicy(policy) ||
+  return policy.mode === 'OFFLINE_ONLY' ||
     (policy.mode === 'LOCAL_FIRST' && policy.allowCloudFallbackInLocalFirst !== true);
 }
 
