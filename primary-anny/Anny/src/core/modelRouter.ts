@@ -9,7 +9,7 @@ import { envConfigService } from '../services/envConfigService';
 import { isInstalledOllamaModel, resolveOllamaModel } from '../services/ollamaModelSelection';
 import { providerRegistryService, ProviderDefinition, ModelDefinition } from '../services/providerRegistryService';
 import { adaptiveIntelligenceEngine } from './AdaptiveIntelligenceEngine';
-import { getAdaptiveHardwareProfile, estimateLocalModelRamGb } from '../services/adaptiveHardwareProfile';
+import { getAdaptiveHardwareProfile, filterLocalModelsByBudget } from '../services/adaptiveHardwareProfile';
 import { ollamaDiscoveryService } from '../services/ollamaService';
 
 export type TaskCategory = 
@@ -272,15 +272,17 @@ export class ModelRouter {
     const modelInfo = new Map(
       (discovery?.discoveredModels || []).map(model => [model.name, model])
     );
-    const resourceEligibleModels = availableModels.filter(name => {
-      const info = modelInfo.get(name);
-      const estimatedRam = estimateLocalModelRamGb({
-        name,
-        ...(info?.size ? { size: info.size } : {}),
-        ...(info?.details ? { details: info.details } : {}),
-      });
-      return estimatedRam <= hardware.usableRamBudgetGb;
-    });
+    const resourceEligibleModels = filterLocalModelsByBudget(
+      availableModels.map(name => {
+        const info = modelInfo.get(name);
+        return {
+          name,
+          ...(info?.size ? { size: info.size } : {}),
+          ...(info?.details ? { details: info.details } : {}),
+        };
+      }),
+      hardware.usableRamBudgetGb
+    ).map(model => model.name);
     if (resourceEligibleModels.length === 0) return null;
 
     const requiredCap = TASK_TO_CAPABILITY_MAP[taskCategory] || 'GENERAL';
