@@ -43,7 +43,7 @@ export class AuditService {
   /** Return only the requesting user's local audit events; never expose the shared buffer to ordinary users. */
   public getRecentLocalLogsForUser(userId: string, limit: number = 50): Array<Record<string, any>> {
     const owner = String(userId || '').trim();
-    if (!owner || owner.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(owner)) {
+    if (!owner || owner.length > 128 || /[\u0000-\u001f\u007f]/.test(owner)) {
       throw new Error('AUDIT_OWNER_SCOPE_REQUIRED: A valid authenticated user ID is required.');
     }
     return this.localAuditBuffer
