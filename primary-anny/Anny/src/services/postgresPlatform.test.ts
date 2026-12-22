@@ -174,3 +174,22 @@ describe('PostgreSQL transaction semantics', () => {
     assert.equal(platform.inMemoryTables.get('sample').has('after'), false);
   });
 });
+
+
+test('audit records use collision-resistant UUID identifiers', async () => {
+  const platform = Object.create(PostgresPlatform.prototype) as any;
+  platform.pool = null;
+  platform.auditLogs = [];
+  const first = await platform.logAudit({
+    action: 'TEST_AUDIT',
+    resource: 'test',
+    details: {}
+  });
+  const second = await platform.logAudit({
+    action: 'TEST_AUDIT',
+    resource: 'test',
+    details: {}
+  });
+  assert.match(first.id, /^audit_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.notEqual(first.id, second.id);
+});
