@@ -19,7 +19,7 @@ import {
   type PersistedPreviewSession,
 } from './projectPersistenceService';
 import { isStrongSecuritySecret } from './envConfigService';
-import { derivePreviewCapabilityToken } from './previewCapabilityUtils';
+import { derivePreviewCapabilityToken, PREVIEW_CAPABILITY_TTL_MS } from './previewCapabilityUtils';
 
 export type PreviewRuntimeStatus = 'STARTING' | 'RUNNING' | 'STOPPED' | 'ERROR';
 
@@ -37,6 +37,8 @@ export interface PreviewSessionRecord {
   lastError?: string | null;
   startedAt: string;
   updatedAt: string;
+  capabilityExpiresAt?: string;
+  capabilityRevokedAt?: string | null;
 }
 
 const VALID_PREVIEW_ID_REGEX = /^prev_[a-f0-9]{16,64}$/;
@@ -838,6 +840,8 @@ export class PreviewRuntimeService {
         lastError: null,
         startedAt,
         updatedAt: now,
+        capabilityExpiresAt: new Date(Date.now() + PREVIEW_CAPABILITY_TTL_MS).toISOString(),
+        capabilityRevokedAt: null,
       };
       await projectPersistenceService.upsertPreviewSession({
         previewId: session.previewId,
@@ -850,7 +854,9 @@ export class PreviewRuntimeService {
         entryFile: session.entryFile,
         lastError: session.lastError,
         startedAt: session.startedAt,
-        updatedAt: session.updatedAt
+        updatedAt: session.updatedAt,
+        capabilityExpiresAt: session.capabilityExpiresAt,
+        capabilityRevokedAt: session.capabilityRevokedAt
       });
       await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'RUNNING', null);
       this.sessionsById.set(previewId, session);
@@ -907,8 +913,8 @@ export class PreviewRuntimeService {
   ): Promise<PreviewSessionRecord> {
     const session = await this.getPreviewSessionStatus(previewId, requesterUid, isAdmin);
     session.status = 'STOPPED';
-    // Keep the capability credential stable so an old preview URL receives
-    // PREVIEW_SESSION_STOPPED rather than looking like a forged token.
+    session.capabilityRevokedAt = new Date().toISOString();
+    // Keep the token stable so previously issued URLs fail with the stopped-session response.
     session.capabilityToken = this.deriveCapabilityToken(session);
     session.previewUrl = `/api/preview/sessions/${encodeURIComponent(session.previewId)}/app?token=${encodeURIComponent(session.capabilityToken)}`;
     await projectPersistenceService.upsertPreviewSession({
@@ -922,7 +928,9 @@ export class PreviewRuntimeService {
       entryFile: session.entryFile,
       lastError: session.lastError,
       startedAt: session.startedAt,
-      updatedAt: session.updatedAt
+      updatedAt: session.updatedAt,
+      capabilityExpiresAt: session.capabilityExpiresAt,
+      capabilityRevokedAt: session.capabilityRevokedAt
     });
     await projectPersistenceService.updateProjectPreviewState(session.projectId, session.ownerUserId, 'STOPPED');
     this.sessionsById.set(previewId, session);
@@ -947,8 +955,12 @@ export class PreviewRuntimeService {
       throw new Error('UNAUTHORIZED_PREVIEW_CAPABILITY');
     }
 
-    if (session.status === 'STOPPED') {
+    if (session.status === 'STOPPED' || session.capabilityRevokedAt) {
       throw new Error('PREVIEW_SESSION_STOPPED');
+    }
+    const expiresAt = Date.parse(String(session.capabilityExpiresAt || ''));
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new Error('PREVIEW_CAPABILITY_EXPIRED');
     }
 
     const project = await projectPersistenceService.getProjectByIdForOwner(session.projectId, session.ownerUserId);
@@ -975,7 +987,9 @@ export class PreviewRuntimeService {
       entryFile: session.entryFile,
       lastError: session.lastError,
       startedAt: session.startedAt,
-      updatedAt: session.updatedAt
+      updatedAt: session.updatedAt,
+      capabilityExpiresAt: session.capabilityExpiresAt,
+      capabilityRevokedAt: session.capabilityRevokedAt
     });
     return { html: bundled.html, session };
   }
