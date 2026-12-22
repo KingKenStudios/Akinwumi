@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { PostgresPlatform, postgresPlatform } from './postgresPlatform.ts';
+import { ProjectPersistenceService } from './projectPersistenceService.ts';
 
 const require = createRequire(import.meta.url);
 const { Pool } = require('pg') as { Pool: new (options: Record<string, unknown>) => any };
@@ -48,6 +49,19 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE anny_preview_sessions (
+        preview_id VARCHAR(80) PRIMARY KEY,
+        project_id VARCHAR(128) NOT NULL UNIQUE,
+        owner_user_id VARCHAR(160) NOT NULL,
+        name VARCHAR(160) NOT NULL,
+        version INTEGER NOT NULL,
+        status VARCHAR(20) NOT NULL,
+        runtime_mode VARCHAR(80) NOT NULL,
+        entry_file VARCHAR(260) NOT NULL,
+        last_error TEXT,
+        started_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
       CREATE TABLE transaction_probe (
         id VARCHAR(80) PRIMARY KEY
       );
@@ -83,6 +97,29 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
       ownerUserId: 'tenant-b', kind: 'architecture', title: 'B private record', payload: { owner: 'b' }
     });
     assert.deepEqual((await platform.listForOwner('studio_records', 'tenant-a')).map((row: any) => row.id), [studioA.id]);
+    const previewId = 'prev_0123456789abcdef01234567';
+    await scopedPool.query(
+      `INSERT INTO anny_preview_sessions
+        (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, started_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),NOW())`,
+      [previewId, 'project-a', 'tenant-a', 'Tenant A preview', 1, 'RUNNING', 'ISOLATED_OPQ_ORIGIN_SANDBOX', '/src/App.tsx']
+    );
+    const projectStore = Object.create(ProjectPersistenceService.prototype) as any;
+    projectStore.pool = scopedPool;
+    projectStore.pgSchemaReady = true;
+    projectStore.previewSessions = new Map();
+    projectStore.records = new Map();
+
+    assert.equal(await projectStore.getPreviewSessionByIdForOwner(previewId, 'tenant-b'), null);
+    assert.equal((await projectStore.getPreviewSessionByIdForOwner(previewId, 'tenant-a'))?.ownerUserId, 'tenant-a');
+    assert.equal(await projectStore.getPreviewSessionByProjectIdForOwner('project-a', 'tenant-b'), null);
+    assert.equal((await projectStore.getPreviewSessionByProjectIdForOwner('project-a', 'tenant-a'))?.previewId, previewId);
+    await assert.rejects(
+      () => projectStore.getPreviewSessionByIdForAdmin(previewId, false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+    assert.equal((await projectStore.getPreviewSessionByIdForAdmin(previewId, true))?.ownerUserId, 'tenant-a');
+
     await assert.rejects(() => platform.listAllForAdmin('studio_records', false), /FORBIDDEN_ADMIN_SCOPE/);
     assert.equal((await platform.listAllForAdmin('studio_records', true)).length, 2);
 
