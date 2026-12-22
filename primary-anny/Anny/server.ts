@@ -94,6 +94,7 @@ import {
 import { ANNY_MASTER_IDENTITY as ANNY_IDENTITY } from './src/core/annyIdentity.ts';
 import { annyCapabilityTruthRegistry } from './src/core/annyCapabilityTruthRegistry.ts';
 import { runAnnyLiveCapabilityProbes } from './src/services/annyLiveCapabilityProbes.ts';
+import { getAdaptiveHardwareProfile } from './src/services/adaptiveHardwareProfile.ts';
 
 import FormData from "form-data";
 import { Readable } from "stream";
@@ -103,6 +104,17 @@ import JSZip from "jszip";
 const modlyUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
 dotenv.config();
+
+// Refresh the host resource snapshot before inference. The model router reads
+// these values per request so RAM pressure on this laptop is not frozen at boot.
+function refreshAdaptiveHostHardwareSnapshot() {
+  const gb = 1024 ** 3;
+  process.env.ANNY_HARDWARE_TOTAL_RAM_GB = (os.totalmem() / gb).toFixed(2);
+  process.env.ANNY_HARDWARE_AVAILABLE_RAM_GB = (os.freemem() / gb).toFixed(2);
+  process.env.ANNY_HARDWARE_LOGICAL_CORES = String(Math.max(1, os.cpus().length));
+}
+refreshAdaptiveHostHardwareSnapshot();
+
 
 // Persist local development signing secrets across dev server restarts so existing
 // browser sessions do not lose ownership of their projects after a server reload.
@@ -196,6 +208,12 @@ async function startServer() {
 
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+  // Update available host RAM before every API operation that may route inference.
+  app.use('/api', (_req, _res, next) => {
+    refreshAdaptiveHostHardwareSnapshot();
+    next();
+  });
 
   // Initialize Background Services (optional services skip probing when unconfigured)
   databaseMonitor.startMonitoring();
