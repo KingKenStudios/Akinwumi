@@ -68,6 +68,18 @@ Reviewed the PostgreSQL abstraction, project persistence ownership checks, the m
 - Authentication session persistence stores token hashes rather than raw bearer tokens and uses database transactions for refresh-token rotation.
 - Production can require durable persistence rather than silently treating in-memory storage as durable.
 
+## Remediation progress
+
+### Memory isolation — implementation committed; CI verification pending
+
+The development branch now partitions every in-memory memory tier by the currently authenticated Firebase UID. This includes working, session, project, long-term, fact, preference, negative-constraint, decision, experience, failure, success, procedural, environment, and keyword-index state. Scope selection occurs on every access, so switching authenticated identities selects a different set of maps. Unauthenticated local work receives a private per-engine scope rather than a shared `anonymous` scope.
+
+The cloud-load path also checks that the same Firebase UID is still active after its asynchronous Firestore read completes; if the identity changed while the request was in flight, the result is discarded rather than merged into the newly active user's memory.
+
+A regression test now switches between two test identities and checks the memory tiers for cross-user visibility, then verifies that each identity can still access its own state. A second test checks that unauthenticated local memory is isolated between engine instances. The root `npm test` script now includes the core test directory.
+
+**Verification status:** source and test files are committed, but no CI run or local test execution is currently available for the latest commit. Do not yet mark this remediation as fully verified. The existing process-local memory is isolated by identity in this engine; this does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
+
 ## Remediation order
 
 1. Fix singleton memory isolation and add cross-user regression tests.
