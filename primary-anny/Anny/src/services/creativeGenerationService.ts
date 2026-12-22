@@ -679,7 +679,7 @@ class CreativeGenerationService {
     // Custom adapters are test hooks and are not trusted as offline-capable in production.
     const customImageAdapter = strictLocal && process.env.NODE_ENV !== 'test'
       ? null
-      : customImageAdapter;
+      : this.customImageAdapter;
 
     const artifactId = `art_img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
