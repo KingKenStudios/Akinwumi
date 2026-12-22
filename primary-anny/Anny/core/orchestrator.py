@@ -45,11 +45,7 @@ class NeuralOrchestrator:
         selected = next(
             (
                 installed_name for installed_name in installed
-                if any(
-                    installed_name == candidate
-                    or installed_name.split(":")[0] == candidate.split(":")[0]
-                    for candidate in eligible
-                )
+                if any(installed_name == candidate for candidate in eligible)
             ),
             None,
         )
