@@ -40,6 +40,17 @@ export class AuditService {
     return this.localAuditBuffer.slice(-Math.max(1, limit));
   }
 
+  /** Return only the requesting user's local audit events; never expose the shared buffer to ordinary users. */
+  public getRecentLocalLogsForUser(userId: string, limit: number = 50): Array<Record<string, any>> {
+    const owner = String(userId || '').trim();
+    if (!owner || owner.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(owner)) {
+      throw new Error('AUDIT_OWNER_SCOPE_REQUIRED: A valid authenticated user ID is required.');
+    }
+    return this.localAuditBuffer
+      .filter(entry => entry.userId === owner)
+      .slice(-Math.max(1, Math.min(200, Math.floor(limit) || 50)));
+  }
+
   private recordLocalAudit(payload: Record<string, any>): string {
     const localId = `local_audit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     this.localAuditBuffer.push({ id: localId, ...payload });
