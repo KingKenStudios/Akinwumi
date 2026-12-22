@@ -3,3 +3,4 @@
 psutil==5.9.8
 pydantic==2.7.2
 ollama==0.2.1
+requests==2.32.3
