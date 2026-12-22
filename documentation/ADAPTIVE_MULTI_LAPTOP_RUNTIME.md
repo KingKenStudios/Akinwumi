@@ -1,0 +1,51 @@
+# Adaptive multi-laptop runtime
+
+## Purpose
+
+Akinwumi must run on a range of Windows, macOS and Linux laptops. It must not assume that every device has 16 GB RAM, a dedicated GPU, CUDA, or a permanent internet connection.
+
+The first implementation is the local-first hardware profile in `primary-anny/Anny/core/adaptive_runtime.py`. The legacy system detector and core hardware facade now consume this profile.
+
+## Runtime rules
+
+- Use total RAM and currently available RAM. Reserve memory for the operating system and other applications before recommending a model.
+- Detect CPU and storage constraints; cap concurrent work on low-memory/low-core systems.
+- Treat unknown GPU/VRAM/backend information as unavailable. Do not infer dedicated VRAM from integrated graphics or shared system memory.
+- Recommend a model only when the estimated working set fits the current safe memory budget.
+- A recommendation is not proof of support. Verify the exact model tag is installed and run a real inference before reporting local inference as ready.
+- Do not download models, install drivers, or start cloud inference automatically.
+- Offline mode must be enforced at the application/network boundary. A profile field alone is not a network-isolation control.
+- Defer expensive vision, speech and creative workloads when the current device does not have enough resource headroom.
+
+## Resource tiers
+
+Tiers are derived from usable RAM budget after a reserve, not from total RAM alone:
+
+| Tier | Approximate usable RAM budget | Intended behavior |
+|---|---:|---|
+| LEGACY | under 2 GB or fewer than 2 logical CPU cores | UI, files and diagnostics; no local LLM claim |
+| MINIMAL | 2–4 GB | Small local model only when it fits |
+| LOW | 4–8 GB | Small model, one foreground task |
+| MEDIUM | 8–16 GB | Balanced local model and selected on-demand features |
+| HIGH | 16–28 GB | Larger local models and limited parallel workloads |
+| ULTRA | 28 GB or more | Workstation-class local models, subject to GPU/CPU and disk checks |
+
+These are starting estimates, not guaranteed performance classes. The model catalog includes approximate quantized working-set estimates; actual memory depends on quantization, context length, runtime, OS, and concurrent applications.
+
+## Current limitations
+
+- GPU detection is intentionally conservative: the adaptive profiler reports GPU memory/backend as unknown until a validated platform-specific detector supplies it. This avoids claiming acceleration that has not been detected.
+- Model IDs and RAM estimates require verification against the supported Ollama/model-runtime versions and actual quantized files.
+- The first automated tests exercise injected hardware profiles. They do not replace physical testing on low-, mid- and high-spec laptops.
+- The app's other Python and TypeScript inference paths still need a complete audit to ensure every route obeys the same offline policy.
+- Offline network isolation, model installation UX, storage-volume selection, Windows/macOS/Linux packaging, and real inference benchmarks remain follow-up work.
+
+## Verification
+
+Run from the repository root:
+
+```bash
+python -m unittest discover -s primary-anny/Anny/core -p 'test_*.py' -v
+```
+
+The CI workflow runs this suite on pull requests. Physical-device certification must record OS, CPU, total/available RAM, GPU/VRAM, storage, model hash/tag, quantization, context length, peak memory, latency, and whether the test passed with outbound network access blocked.
