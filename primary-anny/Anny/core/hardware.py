@@ -60,7 +60,7 @@ class HardwareEngine:
             gpu_available=self.get_gpu_info()["available"],
             gpu_vram_gb=self.get_gpu_info()["vram"],
             recommended_models=models,
-            selected_model=models[0] if models else None,
+            selected_model=models[-1] if models else None,
             max_parallel_tasks=budget["max_parallel_tasks"],
             network_required=False,
             automatic_model_downloads=False,
