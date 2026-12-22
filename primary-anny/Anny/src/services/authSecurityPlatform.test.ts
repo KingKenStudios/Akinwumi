@@ -139,9 +139,111 @@ test('persistent session APIs preserve secure local-development fallback without
 });
 );
     assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', valid), true);
-    assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', `v2$999999999${parts[2]}${parts[3]}`), false);
-    assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', `v2$120000$bad-salt${parts[3]}`), false);
-    assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', `${valid}$extra`), false);
+    assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', 'v2$999999999
+    assert.equal(isStrongSecuritySecret('change-me-please-now-12345678901234'), false);
+    assert.equal(isStrongSecuritySecret('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), false);
+    assert.equal(isStrongSecuritySecret('short'), false);
+    assert.equal(isStrongSecuritySecret(crypto.randomBytes(32).toString('hex')), true);
+  });
+});
+
+
+test('persistent session APIs preserve secure local-development fallback without PostgreSQL', {
+  skip: postgresPlatform.isDurableDatabaseAvailable()
+}, async () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  try {
+    const initial = await authSecurityPlatform.createPersistentToken(
+      'user-persistent-local',
+      'local@example.test',
+      'OPERATOR'
+    );
+    assert.equal((await authSecurityPlatform.verifyTokenPersistent(initial.token))?.userId, 'user-persistent-local');
+
+    const rotated = await authSecurityPlatform.refreshSessionPersistent(initial.refreshToken);
+    assert.ok(rotated);
+    assert.equal(await authSecurityPlatform.verifyTokenPersistent(initial.token), null);
+    assert.equal((await authSecurityPlatform.verifyTokenPersistent(rotated!.token))?.userId, 'user-persistent-local');
+
+    assert.equal(await authSecurityPlatform.revokeSessionPersistent(rotated!.token), true);
+    assert.equal(await authSecurityPlatform.verifyTokenPersistent(rotated!.token), null);
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+ + parts[2] + '
+    assert.equal(isStrongSecuritySecret('change-me-please-now-12345678901234'), false);
+    assert.equal(isStrongSecuritySecret('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), false);
+    assert.equal(isStrongSecuritySecret('short'), false);
+    assert.equal(isStrongSecuritySecret(crypto.randomBytes(32).toString('hex')), true);
+  });
+});
+
+
+test('persistent session APIs preserve secure local-development fallback without PostgreSQL', {
+  skip: postgresPlatform.isDurableDatabaseAvailable()
+}, async () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  try {
+    const initial = await authSecurityPlatform.createPersistentToken(
+      'user-persistent-local',
+      'local@example.test',
+      'OPERATOR'
+    );
+    assert.equal((await authSecurityPlatform.verifyTokenPersistent(initial.token))?.userId, 'user-persistent-local');
+
+    const rotated = await authSecurityPlatform.refreshSessionPersistent(initial.refreshToken);
+    assert.ok(rotated);
+    assert.equal(await authSecurityPlatform.verifyTokenPersistent(initial.token), null);
+    assert.equal((await authSecurityPlatform.verifyTokenPersistent(rotated!.token))?.userId, 'user-persistent-local');
+
+    assert.equal(await authSecurityPlatform.revokeSessionPersistent(rotated!.token), true);
+    assert.equal(await authSecurityPlatform.verifyTokenPersistent(rotated!.token), null);
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+ + parts[3]), false);
+    assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', 'v2$120000$bad-salt
+    assert.equal(isStrongSecuritySecret('change-me-please-now-12345678901234'), false);
+    assert.equal(isStrongSecuritySecret('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), false);
+    assert.equal(isStrongSecuritySecret('short'), false);
+    assert.equal(isStrongSecuritySecret(crypto.randomBytes(32).toString('hex')), true);
+  });
+});
+
+
+test('persistent session APIs preserve secure local-development fallback without PostgreSQL', {
+  skip: postgresPlatform.isDurableDatabaseAvailable()
+}, async () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  try {
+    const initial = await authSecurityPlatform.createPersistentToken(
+      'user-persistent-local',
+      'local@example.test',
+      'OPERATOR'
+    );
+    assert.equal((await authSecurityPlatform.verifyTokenPersistent(initial.token))?.userId, 'user-persistent-local');
+
+    const rotated = await authSecurityPlatform.refreshSessionPersistent(initial.refreshToken);
+    assert.ok(rotated);
+    assert.equal(await authSecurityPlatform.verifyTokenPersistent(initial.token), null);
+    assert.equal((await authSecurityPlatform.verifyTokenPersistent(rotated!.token))?.userId, 'user-persistent-local');
+
+    assert.equal(await authSecurityPlatform.revokeSessionPersistent(rotated!.token), true);
+    assert.equal(await authSecurityPlatform.verifyTokenPersistent(rotated!.token), null);
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+});
+ + parts[3]), false);
+    assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', valid + '$extra'), false);
     assert.equal(authSecurityPlatform.verifyPassword('BoundedPassword!123', 'x'.repeat(513)), false);
   });
 
@@ -152,7 +254,6 @@ test('persistent session APIs preserve secure local-development fallback without
     parts[3] = '0'.repeat(32);
     assert.throws(() => authSecurityPlatform.decryptSecret(parts.join(':'), encrypted.iv));
   });
-
   test('rejects weak or placeholder security secrets', () => {
     assert.equal(isStrongSecuritySecret('change-me-please-now-12345678901234'), false);
     assert.equal(isStrongSecuritySecret('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), false);
