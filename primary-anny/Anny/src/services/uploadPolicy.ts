@@ -20,19 +20,26 @@ export function sanitizeDownloadFilename(input: unknown): string {
   return safe || 'file';
 }
 
-export function validateDocumentBatch(files: Array<{ size: number }>): { valid: boolean; error?: string } {
+export function validateDocumentBatch(files: unknown): { valid: boolean; error?: string } {
+  if (!Array.isArray(files)) {
+    return { valid: false, error: 'Invalid file list.' };
+  }
   if (files.length > MAX_DOCUMENT_FILES) {
     return { valid: false, error: `Too many files. Maximum allowed: ${MAX_DOCUMENT_FILES}.` };
   }
   let total = 0;
   for (const file of files) {
-    if (!Number.isSafeInteger(file.size) || file.size < 0) {
+    if (!file || typeof file !== 'object' || Array.isArray(file)) {
+      return { valid: false, error: 'Invalid uploaded file.' };
+    }
+    const size = (file as { size?: unknown }).size;
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) {
       return { valid: false, error: 'Invalid file size.' };
     }
-    if (file.size > MAX_DOCUMENT_FILE_BYTES) {
+    if (size > MAX_DOCUMENT_FILE_BYTES) {
       return { valid: false, error: 'A file exceeds the 15 MiB limit.' };
     }
-    total += file.size;
+    total += size;
     if (total > MAX_DOCUMENT_BATCH_BYTES) {
       return { valid: false, error: 'Combined upload exceeds the 25 MiB limit.' };
     }

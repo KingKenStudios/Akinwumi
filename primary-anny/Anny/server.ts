@@ -2318,7 +2318,11 @@ async function startServer() {
   app.post(["/api/documents/upload", "/api/upload"], requireAuth(), docUpload.array("files", 5), async (req: AuthenticatedRequest, res) => {
     try {
       const uid = req.authUser!.uid;
-      const files = (req.files as Express.Multer.File[]) || [];
+      const rawFiles: unknown = req.files;
+      if (rawFiles !== undefined && !Array.isArray(rawFiles)) {
+        return res.status(400).json({ error: 'Invalid upload file list.' });
+      }
+      const files = Array.isArray(rawFiles) ? rawFiles as Express.Multer.File[] : [];
       if (files.length === 0 && !req.body.data) {
         return res.status(400).json({ error: "No files or data provided for upload." });
       }

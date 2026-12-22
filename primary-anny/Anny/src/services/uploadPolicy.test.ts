@@ -20,6 +20,16 @@ describe('document upload policy', () => {
     assert.equal(validateDocumentBatch(Array.from({ length: MAX_DOCUMENT_FILES + 1 }, () => ({ size: 1 }))).valid, false);
   });
 
+  test('rejects non-array and malformed runtime file values', () => {
+    assert.equal(validateDocumentBatch('not-an-array').valid, false);
+    assert.equal(validateDocumentBatch({ length: 1 }).valid, false);
+    assert.equal(validateDocumentBatch([null]).valid, false);
+    assert.equal(validateDocumentBatch(['file']).valid, false);
+    assert.equal(validateDocumentBatch([{ size: '1024' }]).valid, false);
+    assert.equal(validateDocumentBatch([{ size: Number.POSITIVE_INFINITY }]).valid, false);
+    assert.equal(validateDocumentBatch([{ size: -1 }]).valid, false);
+  });
+
   test('rejects a file exceeding the individual limit', () => {
     assert.equal(validateDocumentBatch([{ size: MAX_DOCUMENT_FILE_BYTES + 1 }]).valid, false);
   });
