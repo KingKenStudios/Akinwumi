@@ -65,7 +65,7 @@ Reviewed the PostgreSQL abstraction, project persistence ownership checks, the m
 - Non-admin project listing includes `WHERE owner_user_id = $1`.
 - Preview-session creation checks that the supplied owner matches the owning project.
 - Memory RAG ingestion/retrieval requires an owner ID; keyword chunks are filtered by owner and the Qdrant search receives the owner scope.
-- Authentication session persistence stores token hashes rather than raw bearer tokens and uses database transactions for refresh-token rotation.
+- Authentication session persistence stores token hashes rather than raw bearer tokens. Refresh rotation now returns the consumed session's persisted user ID, username, and role within the transaction, and refuses to insert a replacement unless all three match; regression tests cover mismatched user, username, and role claims.
 - Production can require durable persistence rather than silently treating in-memory storage as durable.
 
 ## Remediation progress
