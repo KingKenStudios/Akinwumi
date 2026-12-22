@@ -684,6 +684,9 @@ export class PostgresPlatform {
   }
 
   public async update<T extends DatabaseRecord>(tableName: string, id: string, updates: Partial<T>): Promise<T | null> {
+    if (tableName === 'studio_records' || tableName === 'memory_items') {
+      throw new Error('POSTGRES_OWNER_SCOPE_REQUIRED: generic updates are disabled for private records.');
+    }
     if (this.pool || requiresDurablePersistence()) {
       throw new Error(`POSTGRES_UPDATE_NOT_IMPLEMENTED: durable updates for '${tableName}' are not implemented; refusing an in-memory mutation.`);
     }
