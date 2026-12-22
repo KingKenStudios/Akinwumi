@@ -518,7 +518,7 @@ export class ProjectPersistenceService {
              capability_expires_at=EXCLUDED.capability_expires_at,
              capability_revoked_at=EXCLUDED.capability_revoked_at
            WHERE anny_preview_sessions.owner_user_id = EXCLUDED.owner_user_id
-             ${expectedUpdatedAt === undefined ? '' : 'AND ($14::timestamptz IS NOT NULL AND anny_preview_sessions.updated_at = $14::timestamptz)'}
+             ${expectedUpdatedAt === undefined ? '' : 'AND ($14::timestamptz IS NOT NULL AND date_trunc('milliseconds', anny_preview_sessions.updated_at) = $14::timestamptz)'}
            RETURNING preview_id`,
           [record.previewId, record.projectId, record.ownerUserId, record.name, record.version,
             record.status, record.runtimeMode, record.entryFile, record.lastError,
