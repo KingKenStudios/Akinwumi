@@ -105,3 +105,72 @@ test('cross-tenant studio listing requires explicit administrator authorization'
   assert.match(calls[0].sql, /FROM studio_records ORDER BY created_at DESC, id DESC LIMIT \$1/);
   assert.deepEqual(calls[0].params, [40]);
 });
+
+
+describe('PostgreSQL transaction semantics', () => {
+  function createTransactionPlatform(failOn?: string) {
+    const statements: string[] = [];
+    let released = false;
+    const client = {
+      query: async (sql: string) => {
+        statements.push(sql);
+        if (sql === failOn) throw new Error('SIMULATED_QUERY_FAILURE');
+        return { rows: [], rowCount: 1 };
+      },
+      release: () => { released = true; }
+    };
+    const platform = Object.create(PostgresPlatform.prototype) as any;
+    platform.pool = { connect: async () => client };
+    platform.inMemoryTables = new Map();
+    platform.logAudit = async () => ({});
+    return { platform: platform as PostgresPlatform, statements, wasReleased: () => released };
+  }
+
+  test('runs callback SQL on the checked-out client and commits on that same client', async () => {
+    const fixture = createTransactionPlatform();
+    const value = await fixture.platform.transaction(async transaction => {
+      await transaction.query('INSERT INTO sample_table (id) VALUES ($1)', ['row-1']);
+      return 'committed';
+    });
+    assert.equal(value, 'committed');
+    assert.deepEqual(fixture.statements, [
+      'BEGIN',
+      'INSERT INTO sample_table (id) VALUES ($1)',
+      'COMMIT'
+    ]);
+    assert.equal(fixture.wasReleased(), true);
+  });
+
+  test('rolls back on the checked-out client when callback SQL fails', async () => {
+    const fixture = createTransactionPlatform('FAIL_QUERY');
+    await assert.rejects(
+      () => fixture.platform.transaction(async transaction => {
+        await transaction.query('FAIL_QUERY');
+        return 'unreachable';
+      }),
+      /SIMULATED_QUERY_FAILURE/
+    );
+    assert.deepEqual(fixture.statements, ['BEGIN', 'FAIL_QUERY', 'ROLLBACK']);
+    assert.equal(fixture.wasReleased(), true);
+  });
+
+  test('restores the in-memory table snapshot when a memory transaction fails', async () => {
+    const platform = Object.create(PostgresPlatform.prototype) as any;
+    platform.pool = null;
+    platform.inMemoryTables = new Map([
+      ['sample', new Map([['before', { id: 'before', createdAt: 'now', updatedAt: 'now' }]])]
+    ]);
+    platform.logAudit = async () => ({});
+    await assert.rejects(
+      () => platform.transaction(async () => {
+        platform.inMemoryTables.get('sample').set('after', {
+          id: 'after', createdAt: 'now', updatedAt: 'now'
+        });
+        throw new Error('ABORT_MEMORY_TRANSACTION');
+      }),
+      /ABORT_MEMORY_TRANSACTION/
+    );
+    assert.equal(platform.inMemoryTables.get('sample').has('before'), true);
+    assert.equal(platform.inMemoryTables.get('sample').has('after'), false);
+  });
+});
