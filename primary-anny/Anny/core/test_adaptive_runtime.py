@@ -51,6 +51,16 @@ class AdaptiveRuntimeTests(unittest.TestCase):
         self.assertFalse(profile["resource_budget"]["free_disk_sufficient_for_model_install"])
         self.assertEqual(profile["local_inference"]["status"], "NO_SAFE_MODEL_BUDGET")
 
+    def test_unknown_disk_space_is_not_certified_for_model_install(self):
+        profile = AdaptiveRuntimeProfiler(snapshot(16, 12, disk=None)).get_profile()
+        self.assertFalse(profile["resource_budget"]["free_disk_sufficient_for_model_install"])
+
+    def test_sixteen_gigabyte_laptop_is_profiled_from_available_memory(self):
+        profile = AdaptiveRuntimeProfiler(snapshot(16, 13)).get_profile()
+        self.assertEqual(profile["tier"], "HIGH")
+        self.assertIn("qwen2.5:7b", profile["local_inference"]["eligible_models"])
+        self.assertNotIn("qwen2.5:14b", profile["local_inference"]["eligible_models"])
+
     def test_no_network_or_download_side_effects_are_advertised(self):
         profile = AdaptiveRuntimeProfiler(snapshot(32, 28)).get_profile()
         self.assertFalse(profile["network_required"])
