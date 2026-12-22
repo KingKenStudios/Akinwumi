@@ -220,7 +220,7 @@ export class AIProviderPlatform {
           status: 'OFFLINE',
           latencyMs: 0,
           lastChecked: new Date().toISOString(),
-          error: 'Disabled in OFFLINE_ONLY mode',
+          error: 'Disabled by strict local execution policy',
         });
         return;
       }
@@ -399,7 +399,7 @@ export class AIProviderPlatform {
     );
 
     if (strictOffline && preferredProvider && preferredProvider !== 'ollama') {
-      throw new Error(`OFFLINE_UNAVAILABLE: Provider "${preferredProvider}" is blocked in OFFLINE_ONLY mode.`);
+      throw new Error(`OFFLINE_UNAVAILABLE: Provider "${preferredProvider}" is blocked by the strict local execution policy.`);
     }
 
     // Check if any message contains multimodal content (images/audio/etc)
@@ -1212,7 +1212,7 @@ export class AIProviderPlatform {
     const config = envConfigService.getConfig();
     const startTime = Date.now();
     if (this.isStrictLocalExecution() && provider !== 'ollama') {
-      throw new Error('OFFLINE_UNAVAILABLE: Cloud speech transcription is blocked in OFFLINE_ONLY mode. Use the local STT service.');
+      throw new Error('OFFLINE_UNAVAILABLE: Cloud speech transcription is blocked by the strict local execution policy. Use the local STT service.');
     }
 
     try {
