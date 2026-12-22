@@ -592,6 +592,7 @@ async function startServer() {
       brand: "ANNY",
       executionMode: execPolicy.mode,
       hardware: isHardwareActive,
+      adaptiveHardwareProfile: getAdaptiveHardwareProfile(),
       keys: {
         gemini: geminiConfigured,
         groq: groqConfigured,
@@ -626,6 +627,7 @@ async function startServer() {
     res.json({
       brand: "ANNY",
       executionMode: execPolicy.mode,
+      adaptiveHardwareProfile: getAdaptiveHardwareProfile(),
       timestamp: new Date().toISOString(),
       capabilities: [
         { id: "ui_workspace", label: "ANNY Workspace & Local Tools", status: "available_offline" },
