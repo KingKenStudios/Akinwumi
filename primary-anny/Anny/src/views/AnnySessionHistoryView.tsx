@@ -69,7 +69,7 @@ export const AnnySessionHistoryView: React.FC<AnnySessionHistoryViewProps> = ({
       title: c.title || c.prompt?.slice(0, 30) || 'Untitled Session',
       preview: preview,
       date: c.date || c.created_at || 'Recent',
-      model: c.model || 'Anny Core',
+      model: c.model || 'Akinwumi Core',
       messagesCount: c.messages?.length || 0,
       starred: false,
       category: 'code'
@@ -126,7 +126,7 @@ export const AnnySessionHistoryView: React.FC<AnnySessionHistoryViewProps> = ({
           <div className="flex items-center gap-3 mb-2">
             <MobileLogoMenu onToggleMobileMenu={onToggleMobileMenu} />
             <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold uppercase tracking-wider">
-              Anny Application
+              Akinwumi Application
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white mt-1 flex items-center gap-2.5">
@@ -156,7 +156,7 @@ export const AnnySessionHistoryView: React.FC<AnnySessionHistoryViewProps> = ({
               const url = URL.createObjectURL(blob);
               const a = document.createElement('a');
               a.href = url;
-              a.download = `anny-session-history-${Date.now()}.json`;
+              a.download = `akinwumi-session-history-${Date.now()}.json`;
               a.click();
               URL.revokeObjectURL(url);
             }}
