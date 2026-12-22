@@ -151,7 +151,7 @@ export const AnnySlideMenu: React.FC<AnnySlideMenuProps> = ({
               <div className="relative w-11 h-11 rounded-2xl bg-[#080d2d] border border-cyan-500/40 p-2 flex items-center justify-center shadow-[0_0_20px_rgba(0,210,255,0.4)] shrink-0">
                 <img
                   src="/logo.png"
-                  alt="Anny Logo"
+                  alt="Akinwumi Logo"
                   className="w-full h-full object-contain"
                   onError={(e) => {
                     const target = e.currentTarget;
