@@ -71,26 +71,80 @@ export interface RAGSearchResult {
   retrievalSource: 'dense' | 'bm25' | 'rrf_fusion';
 }
 
+interface MemoryScope {
+  workingMemory: Map<string, any>;
+  sessionMemory: Map<string, any>;
+  projectMemory: Map<string, any>;
+  longTermMemory: Map<string, any>;
+  factMemory: Map<string, { fact: string; category: string; timestamp: number }>;
+  preferenceMemory: Map<string, any>;
+  negativeMemory: Set<string>;
+  decisionMemory: Map<string, { decision: string; reason: string; alternatives?: string[]; expectedOutcome?: string; actualOutcome?: string; timestamp: number }>;
+  experienceMemory: Map<string, any>;
+  failureMemory: Map<string, { error: string; rootCause: string; timestamp: number }>;
+  successMemory: Map<string, { pattern: string; verificationScore: number }>;
+  proceduralMemory: Map<string, { procedureName: string; steps: string[]; successRate: number }>;
+  environmentMemory: Map<string, any>;
+  keywordIndex: Map<string, DocumentChunk>;
+}
+
+function createMemoryScope(): MemoryScope {
+  return {
+    workingMemory: new Map(),
+    sessionMemory: new Map(),
+    projectMemory: new Map(),
+    longTermMemory: new Map(),
+    factMemory: new Map(),
+    preferenceMemory: new Map(),
+    negativeMemory: new Set(),
+    decisionMemory: new Map(),
+    experienceMemory: new Map(),
+    failureMemory: new Map(),
+    successMemory: new Map(),
+    proceduralMemory: new Map(),
+    environmentMemory: new Map(),
+    keywordIndex: new Map()
+  };
+}
+
 export class MemoryEngine {
   private static instance: MemoryEngine;
-  private workingMemory: Map<string, any> = new Map();
-  private sessionMemory: Map<string, any> = new Map();
-  private projectMemory: Map<string, any> = new Map();
-  private longTermMemory: Map<string, any> = new Map();
+  private readonly localScopeId = `local:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  private readonly memoryScopes = new Map<string, MemoryScope>();
 
-  // Structured Cognitive Memory Tiers (9 Categories)
-  private factMemory: Map<string, { fact: string; category: string; timestamp: number }> = new Map();
-  private preferenceMemory: Map<string, any> = new Map();
-  private negativeMemory: Set<string> = new Set();
-  private decisionMemory: Map<string, { decision: string; reason: string; alternatives?: string[]; expectedOutcome?: string; actualOutcome?: string; timestamp: number }> = new Map();
-  private experienceMemory: Map<string, any> = new Map();
-  private failureMemory: Map<string, { error: string; rootCause: string; timestamp: number }> = new Map();
-  private successMemory: Map<string, { pattern: string; verificationScore: number }> = new Map();
-  private proceduralMemory: Map<string, { procedureName: string; steps: string[]; successRate: number }> = new Map();
-  private environmentMemory: Map<string, any> = new Map();
+  /**
+   * Every in-memory tier is partitioned by the currently authenticated Firebase UID.
+   * Unauthenticated local work gets a private per-engine scope, never a shared
+   * "anonymous" tenant. Scope selection happens on every access so an identity
+   * switch cannot keep reading the previous user's active maps.
+   */
+  private getScope(): MemoryScope {
+    const uid = auth?.currentUser?.uid;
+    const scopeId = typeof uid === 'string' && uid.trim()
+      ? `user:${uid.trim()}`
+      : this.localScopeId;
+    let scope = this.memoryScopes.get(scopeId);
+    if (!scope) {
+      scope = createMemoryScope();
+      this.memoryScopes.set(scopeId, scope);
+    }
+    return scope;
+  }
 
-  // In-memory BM25 index for keyword retrieval
-  private keywordIndex: Map<string, DocumentChunk> = new Map();
+  private get workingMemory() { return this.getScope().workingMemory; }
+  private get sessionMemory() { return this.getScope().sessionMemory; }
+  private get projectMemory() { return this.getScope().projectMemory; }
+  private get longTermMemory() { return this.getScope().longTermMemory; }
+  private get factMemory() { return this.getScope().factMemory; }
+  private get preferenceMemory() { return this.getScope().preferenceMemory; }
+  private get negativeMemory() { return this.getScope().negativeMemory; }
+  private get decisionMemory() { return this.getScope().decisionMemory; }
+  private get experienceMemory() { return this.getScope().experienceMemory; }
+  private get failureMemory() { return this.getScope().failureMemory; }
+  private get successMemory() { return this.getScope().successMemory; }
+  private get proceduralMemory() { return this.getScope().proceduralMemory; }
+  private get environmentMemory() { return this.getScope().environmentMemory; }
+  private get keywordIndex() { return this.getScope().keywordIndex; }
 
   public static getInstance(): MemoryEngine {
     if (!MemoryEngine.instance) {
@@ -126,6 +180,9 @@ export class MemoryEngine {
     try {
       const q = query(collection(db, 'memory'), where('userId', '==', uid));
       const snapshot = await getDocs(q);
+      // Auth may change while Firestore is in flight. Never merge one user's
+      // result into whichever identity happens to be active when the request ends.
+      if (auth?.currentUser?.uid !== uid) return;
       snapshot.forEach(doc => {
         const data = doc.data();
         const { category, key, value } = data;
