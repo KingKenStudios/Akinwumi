@@ -162,13 +162,14 @@ test('live PostgreSQL isolates overlapping transactions on separate connections'
     platform.inMemoryTables = new Map();
     platform.logAudit = async () => ({});
 
+    let firstTransactionPid = 0;
     let signalFirstStarted!: () => void;
     const firstStarted = new Promise<void>(resolve => { signalFirstStarted = resolve; });
     let releaseFirst!: () => void;
     const holdFirst = new Promise<void>(resolve => { releaseFirst = resolve; });
 
     const firstTransaction = platform.transaction(async (transaction: any) => {
-      const pid = Number((await transaction.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      firstTransactionPid = Number((await transaction.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
       await transaction.query('INSERT INTO transaction_probe (id) VALUES ($1)', ['rolled-back']);
       signalFirstStarted();
       await holdFirst;
@@ -176,7 +177,6 @@ test('live PostgreSQL isolates overlapping transactions on separate connections'
     });
 
     await firstStarted;
-    const firstPid = Number((await scopedPool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
     assert.equal(
       Number((await scopedPool.query('SELECT COUNT(*) AS count FROM transaction_probe')).rows[0].count),
       0,
@@ -188,7 +188,7 @@ test('live PostgreSQL isolates overlapping transactions on separate connections'
       await transaction.query('INSERT INTO transaction_probe (id) VALUES ($1)', ['committed']);
       return pid;
     });
-    assert.notEqual(secondPid, firstPid, 'overlapping transactions must hold distinct PostgreSQL connections');
+    assert.notEqual(secondPid, firstTransactionPid, 'overlapping transactions must hold distinct PostgreSQL connections');
 
     releaseFirst();
     await assert.rejects(() => firstTransaction, /CONCURRENT_ROLLBACK_EXPECTED/);
