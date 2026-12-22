@@ -542,6 +542,24 @@ export class ProjectPersistenceService {
     return cached?.ownerUserId === owner ? cached : null;
   }
 
+  /** Internal capability resolution; callers must validate the returned signed capability before serving content. */
+  public async getPreviewSessionByCapabilityId(previewId: string): Promise<PersistedPreviewSession | null> {
+    if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
+    if (this.pool) {
+      if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
+      try {
+        const result = await this.pool.query(
+          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 LIMIT 1', [previewId]
+        );
+        if (result.rows.length === 0) return null;
+        const record = this.mapPreviewSessionRow(result.rows[0]);
+        this.previewSessions.set(record.previewId, record);
+        return record;
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
+    }
+    return this.previewSessions.get(previewId) || null;
+  }
+
   public async getPreviewSessionByIdForAdmin(previewId: string, isAdmin: boolean): Promise<PersistedPreviewSession | null> {
     if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
     if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
