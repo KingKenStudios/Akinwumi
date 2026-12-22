@@ -134,11 +134,6 @@ class OllamaManager:
         matches = [item['ram_gb'] for item in MODEL_CATALOG if item['id'].split(':')[0] == base]
         return float(max(matches)) if matches else 8.0
 
-    def _model_fits_current_hardware(self, model_name: str) -> bool:
-        profile = AdaptiveRuntimeProfiler().get_profile()
-        budget = profile['resource_budget']['usable_ram_budget_gb']
-        return budget >= self._required_model_ram_gb(model_name)
-
     def run_prompt(self, prompt: str, model: Optional[str] = None, system: str = "") -> str:
         """Run inference only with an already-installed model that fits safe RAM."""
         requested_model = model or self.default_model
