@@ -46,35 +46,34 @@ class AIRouter:
         logging.basicConfig(level=logging.INFO)
         return logging.getLogger("Anny.Router")
 
-    def select_model(self, task_type: str = "general", pref_latency: bool = False) -> str:
-        """
-        Intelligently select a model based on hardware tier and task type.
-        """
-        tier = self.profile.get("tier", "MINIMAL")
-        ram = self.profile.get("ram", {}).get("total_gb", 0)
-        gpu_vram = sum(g.get("vram_total", 0) for g in self.profile.get("gpu", [])) / 1024.0
-        
-        # Filter supported models
-        candidates = [
-            m for m in self.models 
-            if ram >= m.min_ram and gpu_vram >= m.vram_req
-        ]
-        
-        if not candidates:
-            return "tinyllama" # Safe fallback
+    def select_model(self, task_type: str = "general", pref_latency: bool = False) -> Optional[str]:
+        """Select only a model that fits the supplied adaptive hardware budget."""
+        adaptive = self.profile.get("adaptive_runtime", self.profile)
+        eligible_ids = adaptive.get("local_inference", {}).get("eligible_models")
+        if isinstance(eligible_ids, list):
+            eligible_bases = {name.split(":")[0] for name in eligible_ids}
+            candidates = [m for m in self.models if m.name.split(":")[0] in eligible_bases]
+        else:
+            budget = adaptive.get("resource_budget", {}).get("usable_ram_budget_gb")
+            if budget is None:
+                budget = self.profile.get("ram", {}).get("total_gb", 0)
+            hardware = adaptive.get("hardware", {})
+            gpu_vram = hardware.get("gpu_vram_gb") or 0
+            candidates = [
+                m for m in self.models
+                if budget >= m.min_ram and (m.vram_req == 0 or gpu_vram >= m.vram_req)
+            ]
 
-        # Priority routing
+        if not candidates:
+            return None
+
         if task_type == "coding":
-            coder = next((m for m in candidates if m.name == "deepseek-coder"), None)
-            if coder: return coder.name
-            
+            coder = next((m for m in candidates if "coder" in m.name), None)
+            if coder:
+                return coder.name
         if pref_latency:
-            candidates.sort(key=lambda x: x.min_ram) # Prefer smaller models
-            return candidates[0].name
-            
-        # Higher score for higher tier models
-        candidates.sort(key=lambda x: x.priority, reverse=True)
-        return candidates[0].name
+            return min(candidates, key=lambda item: item.min_ram).name
+        return max(candidates, key=lambda item: item.priority).name
 
     def route_request(self, prompt: str, task: str = "general") -> Dict[str, Any]:
         """Run actual local inference only when an eligible model is installed."""
@@ -82,6 +81,12 @@ class AIRouter:
             return {"status": "CIRCUIT_BREAKER_ACTIVE", "error": "CIRCUIT_BREAKER_ACTIVE"}
 
         model = self.select_model(task)
+        if model is None:
+            return {
+                "status": "NO_SAFE_LOCAL_MODEL_BUDGET",
+                "network_required": False,
+                "automatic_model_downloads": False,
+            }
         installed = self.ollama.list_local_models()
         installed_model = next(
             (
