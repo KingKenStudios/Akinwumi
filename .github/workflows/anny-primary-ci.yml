@@ -33,6 +33,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  adaptive-hardware-matrix:
+    name: Adaptive hardware detection (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install hardware probe dependency
+        run: python -m pip install psutil
+
+      - name: Run adaptive hardware profile tests on this operating system
+        run: python -m unittest discover -s primary-anny/Anny/core -p 'test_adaptive_runtime.py' -v
+
   verify:
     name: Node 22 npm install, unit tests, type-check, and production build
     runs-on: ubuntu-latest
