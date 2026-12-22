@@ -768,7 +768,9 @@ export class PreviewRuntimeService {
       throw new Error('INVALID_PROJECT_ID');
     }
     const cleanProjId = params.projectId.trim();
-    let project = await projectPersistenceService.getProjectById(cleanProjId);
+    let project = params.isAdmin
+      ? await projectPersistenceService.getProjectByIdForAdmin(cleanProjId, true)
+      : await projectPersistenceService.getProjectByIdForOwner(cleanProjId, params.ownerUserId);
 
     if (project && !params.isAdmin && project.ownerUserId !== params.ownerUserId) {
       throw new Error('FORBIDDEN_PROJECT_OWNERSHIP');
@@ -943,7 +945,7 @@ export class PreviewRuntimeService {
       throw new Error('PREVIEW_SESSION_STOPPED');
     }
 
-    const project = await projectPersistenceService.getProjectById(session.projectId);
+    const project = await projectPersistenceService.getProjectByIdForOwner(session.projectId, session.ownerUserId);
     if (!project || Object.keys(project.files).length === 0) {
       throw new Error('PROJECT_FILES_NOT_FOUND');
     }
