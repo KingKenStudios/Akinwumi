@@ -121,7 +121,9 @@ class FakeProjectPool {
     if (/SELECT \* FROM anny_projects/.test(sql)) {
       if (/WHERE project_id = \$1/.test(sql)) {
         const row = this.rows.get(params[0]);
-        return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
+        const ownerMatches = !/AND owner_user_id = \$2/.test(sql) || row?.owner_user_id === params[1];
+        const found = row && ownerMatches ? [{ ...row }] : [];
+        return { rows: found, rowCount: found.length };
       }
       const rows = [...this.rows.values()].filter(row =>
         !/WHERE owner_user_id = \$1/.test(sql) || row.owner_user_id === params[0]
@@ -379,5 +381,52 @@ test('owner-scoped project reads do not reveal another tenant project', async ()
     assert.equal((await fixture.service.getProjectByIdForAdmin('private-read-project', true))?.ownerUserId, 'tenant-a');
   } finally {
     fixture.cleanup();
+  }
+});
+
+
+test('PostgreSQL project lookup applies owner predicate before returning project data', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anny-project-owner-read-'));
+  const pool = new FakeProjectPool();
+  pool.rows.set('owner-scoped-project', {
+    project_id: 'owner-scoped-project',
+    owner_user_id: 'tenant-a',
+    session_id: null,
+    name: 'Tenant A private project',
+    description: '',
+    project_type: 'website',
+    category: 'Website',
+    model: 'Akinwumi Core',
+    status: 'Active',
+    version: 1,
+    build_status: 'READY',
+    preview_status: 'STOPPED',
+    files: { '/private.txt': 'tenant-a-only' },
+    manifest: null,
+    build_logs: [],
+    last_error: null,
+    created_at: '2026-12-22T00:00:00.000Z',
+    updated_at: '2026-12-22T00:00:00.000Z'
+  });
+  const service = Object.create(ProjectPersistenceService.prototype) as any;
+  service.storePath = path.join(directory, 'projects.json');
+  service.records = new Map();
+  service.deletedProjectIds = new Set();
+  service.previewSessions = new Map();
+  service.pool = pool;
+  service.pgSchemaReady = true;
+  service.projectWriteLocks = new Map();
+
+  try {
+    assert.equal(await service.getProjectByIdForOwner('owner-scoped-project', 'tenant-b'), null);
+    const owned = await service.getProjectByIdForOwner('owner-scoped-project', 'tenant-a');
+    assert.equal(owned?.ownerUserId, 'tenant-a');
+    assert.equal(owned?.files['/private.txt'], 'tenant-a-only');
+    await assert.rejects(
+      () => service.getProjectByIdForAdmin('owner-scoped-project', false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });
