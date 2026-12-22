@@ -1146,7 +1146,9 @@ async function startServer() {
 
       if (effectiveRequestProjectId !== 'default_project') {
         let isForeignProject = false;
-        const persisted = await projectPersistenceService.getProjectById(effectiveRequestProjectId);
+        const persisted = isAdmin
+          ? await projectPersistenceService.getProjectByIdForAdmin(effectiveRequestProjectId, true)
+          : await projectPersistenceService.getProjectByIdForOwner(effectiveRequestProjectId, verifiedUserId);
         if (persisted) {
           if (!isAdmin && persisted.ownerUserId && persisted.ownerUserId !== verifiedUserId) {
             isForeignProject = true;
@@ -1354,7 +1356,9 @@ async function startServer() {
             version: persistedProjectRecord.version,
           });
           previewSummary = previewRuntimeService.getPublicSessionSummary(previewSession);
-          persistedProjectRecord = await projectPersistenceService.getProjectById(effectiveProjectId) || persistedProjectRecord;
+          persistedProjectRecord = isAdmin
+            ? await projectPersistenceService.getProjectByIdForAdmin(effectiveProjectId, true)
+            : await projectPersistenceService.getProjectByIdForOwner(effectiveProjectId, verifiedUserId) || persistedProjectRecord;
           updateLivePipelineProgress(reqExecId, verifiedUserId, {
             projectId: effectiveProjectId,
             projectName,
@@ -1370,7 +1374,9 @@ async function startServer() {
             .replace(/\r?\n/g, ' | ')
             .slice(0, 300);
           persistedProjectRecord =
-            (await projectPersistenceService.getProjectById(effectiveProjectId)) || persistedProjectRecord;
+            (isAdmin
+            ? await projectPersistenceService.getProjectByIdForAdmin(effectiveProjectId, true)
+            : await projectPersistenceService.getProjectByIdForOwner(effectiveProjectId, verifiedUserId)) || persistedProjectRecord;
           previewSummary = {
             previewId: null,
             projectId: effectiveProjectId,
@@ -1505,7 +1511,9 @@ async function startServer() {
       if (!isValidProjectId(rawId)) {
         return res.status(400).json({ success: false, error: 'INVALID_PROJECT_ID' });
       }
-      const project = await projectPersistenceService.getProjectById(rawId);
+      const project = isAdmin
+        ? await projectPersistenceService.getProjectByIdForAdmin(rawId, true)
+        : await projectPersistenceService.getProjectByIdForOwner(rawId, uid);
       if (!project) {
         return res.status(404).json({ success: false, error: 'PROJECT_NOT_FOUND' });
       }
@@ -1527,7 +1535,9 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'INVALID_PROJECT_ID' });
       }
       const cleanId = rawId.trim();
-      const existing = await projectPersistenceService.getProjectById(cleanId);
+      const existing = isAdmin
+        ? await projectPersistenceService.getProjectByIdForAdmin(cleanId, true)
+        : await projectPersistenceService.getProjectByIdForOwner(cleanId, uid);
       if (existing && !isAdmin && existing.ownerUserId !== uid) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN_PROJECT_OWNERSHIP' });
       }
@@ -1623,7 +1633,9 @@ async function startServer() {
       }
 
       let ownerUid: string | undefined;
-      const persisted = await projectPersistenceService.getProjectById(rawProjectId);
+      const persisted = isAdmin
+        ? await projectPersistenceService.getProjectByIdForAdmin(rawProjectId, true)
+        : await projectPersistenceService.getProjectByIdForOwner(rawProjectId, uid);
       if (persisted) {
         ownerUid = persisted.ownerUserId;
       } else {
