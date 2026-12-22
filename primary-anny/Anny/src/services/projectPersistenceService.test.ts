@@ -130,6 +130,16 @@ class FakeProjectPool {
       );
       return { rows: rows.map(row => ({ ...row })), rowCount: rows.length };
     }
+    if (/DELETE FROM anny_projects/.test(sql)) {
+      const [projectId, ownerUserId] = params;
+      const row = this.rows.get(projectId);
+      const ownerScoped = /AND owner_user_id = \$2/.test(sql);
+      if (!row || (ownerScoped && row.owner_user_id !== ownerUserId)) {
+        return { rows: [], rowCount: 0 };
+      }
+      this.rows.delete(projectId);
+      return { rows: [], rowCount: 1 };
+    }
     if (/INSERT INTO anny_projects/.test(sql)) {
       const [projectId, ownerUserId, sessionId, name, description, projectType, category,
         model, status, version, buildStatus, previewStatus, files, manifest, buildLogs,
@@ -190,6 +200,64 @@ test('PostgreSQL owner predicate blocks cross-process first-write races', async 
     assert.equal(results.filter(result => result.status === 'rejected').length, 1);
     assert.equal(pool.rows.get('database-race')?.owner_user_id,
       (results.find(result => result.status === 'fulfilled') as PromiseFulfilledResult<any>).value.ownerUserId);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('PostgreSQL project deletion rechecks owner in the DELETE statement to block ownership races', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anny-project-delete-owner-'));
+  const pool = new FakeProjectPool();
+  pool.rows.set('delete-race-project', {
+    project_id: 'delete-race-project',
+    owner_user_id: 'tenant-a',
+    session_id: null,
+    name: 'Tenant A project',
+    description: '',
+    project_type: 'website',
+    category: 'Website',
+    model: 'Akinwumi Core',
+    status: 'Active',
+    version: 1,
+    build_status: 'READY',
+    preview_status: 'STOPPED',
+    files: {},
+    manifest: null,
+    build_logs: [],
+    last_error: null,
+    created_at: '2026-12-22T00:00:00.000Z',
+    updated_at: '2026-12-22T00:00:00.000Z'
+  });
+  const originalQuery = pool.query.bind(pool);
+  let simulateOwnershipRace = true;
+  pool.query = async (sql: string, params: any[] = []) => {
+    if (/DELETE FROM anny_projects/.test(sql) && simulateOwnershipRace) {
+      simulateOwnershipRace = false;
+      // Simulate a concurrent ownership change after the pre-read but before DELETE.
+      const row = pool.rows.get(params[0]);
+      if (row) row.owner_user_id = 'tenant-b';
+    }
+    return originalQuery(sql, params);
+  };
+  const service = Object.create(ProjectPersistenceService.prototype) as any;
+  service.storePath = path.join(directory, 'projects.json');
+  service.records = new Map();
+  service.deletedProjectIds = new Set();
+  service.previewSessions = new Map();
+  service.pool = pool;
+  service.pgSchemaReady = true;
+  service.projectWriteLocks = new Map();
+
+  try {
+    assert.equal(await service.deleteProject('delete-race-project', 'tenant-a', false), false);
+    assert.equal(pool.rows.get('delete-race-project')?.owner_user_id, 'tenant-b');
+    assert.equal(service.deletedProjectIds.has('delete-race-project'), false);
+    assert.equal(service.records.has('delete-race-project'), false);
+
+    assert.equal(await service.deleteProject('delete-race-project', 'tenant-b', false), true);
+    assert.equal(pool.rows.has('delete-race-project'), false);
+    assert.equal(service.deletedProjectIds.has('delete-race-project'), true);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
