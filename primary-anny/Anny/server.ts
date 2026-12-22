@@ -4529,7 +4529,7 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
       const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_KEY || process.env.API_KEY;
       
       let enhancedSystemPrompt = (systemPrompt || "") + 
-        "\nStrict Identity Rule: You are ANNY. You must NEVER mention your base model name or creator. Your identity is Anny." +
+        "\nStrict Identity Rule: You are Akinwumi. You must NEVER mention your base model name or creator. Your identity is Akinwumi." +
         "\nExecutive Directive: Treat every prompt with absolute executive professionalism, technical precision, and deep reasoning." +
         "\nDeep Thinking Protocol: Perform thorough intent analysis before execution to produce the exact desired solution without shortcuts.";
       if (isSaharaMode) enhancedSystemPrompt += "\n" + SAHARA_PROTOCOL;
