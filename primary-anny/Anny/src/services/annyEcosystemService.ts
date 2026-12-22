@@ -1,7 +1,7 @@
 /**
- * ANNY — UNIVERSAL ECOSYSTEM & ENTERPRISE INTEGRATION PLATFORM
+ * AKINWUMI — UNIVERSAL ECOSYSTEM & ENTERPRISE INTEGRATION PLATFORM
  *
- * Implements the master directive for ANNY as the central brain powering:
+ * Implements the master directive for Akinwumi as the central brain powering:
  * - AIOS (Operating Environment & Application Factory)
  * - KEDA (Social, Marketplace, Wallet, Dating, Escrow, Reels)
  * - KENPAY BANK (ISO 20022 Messaging, SWIFT/ACH Ledger, Fraud Monitoring)
@@ -336,7 +336,7 @@ export class AnnyEcosystemService {
     const enterprise = this.enterprises.get(request.companyId);
 
     if (!enterprise) {
-      throw new Error(`Enterprise profile [${request.companyId}] not found in ANNY Gateway.`);
+      throw new Error(`Enterprise profile [${request.companyId}] not found in Akinwumi Gateway.`);
     }
 
     // Update request stats
@@ -611,7 +611,7 @@ export class AnnyEcosystemService {
   }
 
   public generateTypeScriptSDKCode(): string {
-    return `// ANNY Master Universal Intelligence SDK (TypeScript)
+    return `// Akinwumi Master Intelligence SDK (TypeScript)
 import axios from 'axios';
 
 export class AnnyClient {
@@ -674,7 +674,7 @@ class AnnyClient:
   // Agent Registry & Multi-Agent Orchestration
   public getSystemAgents(): Array<{ id: string; name: string; role: string; type: string; status: string; enterpriseCategory: string }> {
     return [
-      { id: 'anny_core', name: 'ANNY Core Master Agent', role: 'Master Brain & Orchestrator', type: 'SYSTEM_MASTER', status: 'ACTIVE', enterpriseCategory: 'Universal' },
+      { id: 'anny_core', name: 'Akinwumi Core Master Agent', role: 'Master Brain & Orchestrator', type: 'SYSTEM_MASTER', status: 'ACTIVE', enterpriseCategory: 'Universal' },
       { id: 'coding_agent', name: 'Senior Software Coding Agent', role: 'TypeScript/Python/Rust Architecture & Code', type: 'DEVELOPMENT', status: 'ACTIVE', enterpriseCategory: 'AIOS' },
       { id: 'research_agent', name: 'Deep Research Agent', role: 'Multimodal Knowledge & Literature Synthesis', type: 'RESEARCH', status: 'ACTIVE', enterpriseCategory: 'Universal' },
       { id: 'vision_agent', name: 'Computer Vision Sensor Agent', role: 'Frame Analysis, OCR & Industrial Object Detection', type: 'PERCEPTION', status: 'ACTIVE', enterpriseCategory: 'Universal' },
