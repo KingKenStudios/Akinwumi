@@ -1663,7 +1663,7 @@ export function AnnyMainApp() {
               >
                 <SupportChat 
                   chatId={user?.uid || 'guest-session'} 
-                  userEmail={user?.email || 'guest@anny.internal'} 
+                  userEmail={user?.email || 'guest@akinwumi.internal'} 
                   userName={user?.displayName || 'Guest Operator'} 
                   userPhotoURL={user?.photoURL || ''}
                   type="support"
