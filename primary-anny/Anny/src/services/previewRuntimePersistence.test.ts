@@ -67,6 +67,9 @@ test('preview sessions and capability URLs restore after a fresh runtime instanc
 
     assert.equal(first.capabilityToken, restoredAfterRestart.capabilityToken);
     assert.equal(first.previewUrl, restoredAfterRestart.previewUrl);
+    assert.equal(first.capabilityExpiresAt, restoredAfterRestart.capabilityExpiresAt);
+    assert.equal(first.capabilityRevokedAt, null);
+    assert.equal(first.capabilityExpiresAt, '2026-11-24T10:00:00.000Z');
     assert.match(first.previewUrl, /token=[a-f0-9]{64}/);
     assert.equal(fs.statSync(path.join(directory, 'preview-capability.key')).mode & 0o777, 0o600);
     assert.equal(fs.statSync(path.join(directory, 'projects.json')).mode & 0o777, 0o600);
@@ -82,4 +85,54 @@ test('preview sessions and capability URLs restore after a fresh runtime instanc
     else process.env.SESSION_SECRET = originalSessionSecret;
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('preview capability serving rejects expired credentials before loading project files', async () => {
+  const runtime = createPreviewRuntimeForRestoreTest() as any;
+  const session = {
+    previewId: 'prev_0123456789abcdef01234567',
+    projectId: 'preview-expired-project',
+    ownerUserId: 'tenant-a',
+    name: 'Expired preview',
+    version: 1,
+    status: 'RUNNING',
+    capabilityToken: 'a'.repeat(64),
+    previewUrl: '/preview',
+    runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+    entryFile: '/src/App.tsx',
+    startedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+    updatedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+    capabilityExpiresAt: new Date(Date.now() - 1000).toISOString(),
+    capabilityRevokedAt: null
+  };
+  runtime.loadPersistedSession = async () => session;
+  await assert.rejects(
+    () => runtime.serveIsolatedPreviewHtml(session.previewId, session.capabilityToken),
+    /PREVIEW_CAPABILITY_EXPIRED/
+  );
+});
+
+test('preview capability serving rejects revoked credentials even before expiry', async () => {
+  const runtime = createPreviewRuntimeForRestoreTest() as any;
+  const session = {
+    previewId: 'prev_0123456789abcdef01234567',
+    projectId: 'preview-revoked-project',
+    ownerUserId: 'tenant-a',
+    name: 'Revoked preview',
+    version: 1,
+    status: 'STOPPED',
+    capabilityToken: 'b'.repeat(64),
+    previewUrl: '/preview',
+    runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+    entryFile: '/src/App.tsx',
+    startedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    capabilityExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    capabilityRevokedAt: new Date().toISOString()
+  };
+  runtime.loadPersistedSession = async () => session;
+  await assert.rejects(
+    () => runtime.serveIsolatedPreviewHtml(session.previewId, session.capabilityToken),
+    /PREVIEW_SESSION_STOPPED/
+  );
 });
