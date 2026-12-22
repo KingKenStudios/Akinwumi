@@ -30,6 +30,18 @@ class OllamaManagerOfflineTests(unittest.TestCase):
                 self.manager.pull_model("llama3.2:3b")
         pull.assert_not_called()
 
+    def test_ambiguous_model_alias_selects_a_smaller_installed_tag_on_low_ram(self):
+        with patch.object(self.manager, "get_installed_model_names", return_value=[
+            "llama3.2:1b", "llama3.2:3b"
+        ]), patch("ollama_manager.AdaptiveRuntimeProfiler") as profiler:
+            profiler.return_value.get_profile.return_value = {
+                "resource_budget": {"usable_ram_budget_gb": 3.0}
+            }
+            selected, installed, budget = self.manager._resolve_safe_installed_model("llama3.2")
+        self.assertTrue(installed)
+        self.assertEqual(selected, "llama3.2:1b")
+        self.assertEqual(budget, 3.0)
+
     def test_model_over_safe_ram_budget_is_not_run(self):
         with patch.object(self.manager, "is_model_available", return_value=True), \
              patch.object(self.manager, "_resolve_safe_installed_model", return_value=(None, True, 1.5)), \
