@@ -233,11 +233,13 @@ test('preview session metadata survives disk restoration without storing capabil
     restored.projectWriteLocks = new Map();
     restored.loadFromDisk();
 
-    const loaded = await restored.getPreviewSessionById(previewRecord.previewId);
+    const loaded = await restored.getPreviewSessionByIdForOwner(previewRecord.previewId, 'tenant-a');
     assert.equal(loaded?.projectId, 'preview-project');
     assert.equal(loaded?.ownerUserId, 'tenant-a');
     assert.equal(loaded?.status, 'RUNNING');
-    assert.equal((await restored.getPreviewSessionByProjectId('preview-project'))?.previewId, previewRecord.previewId);
+    assert.equal((await restored.getPreviewSessionByProjectIdForOwner('preview-project', 'tenant-a'))?.previewId, previewRecord.previewId);
+    assert.equal(await restored.getPreviewSessionByIdForOwner(previewRecord.previewId, 'tenant-b'), null);
+    assert.equal(await restored.getPreviewSessionByProjectIdForOwner('preview-project', 'tenant-b'), null);
 
     await assert.rejects(
       () => restored.upsertPreviewSession({ ...previewRecord, ownerUserId: 'tenant-b' }),
