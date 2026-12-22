@@ -236,7 +236,7 @@ export class PreviewRuntimeService {
   }
 
   private deriveCapabilityToken(session: Pick<PersistedPreviewSession,
-    'previewId' | 'projectId' | 'ownerUserId' | 'version' | 'updatedAt'
+    'previewId' | 'projectId' | 'ownerUserId' | 'version' | 'capabilityExpiresAt'
   >): string {
     const secret = this.getCapabilitySecret();
     return derivePreviewCapabilityToken(secret, session);
@@ -810,12 +810,13 @@ export class PreviewRuntimeService {
     const previousUpdateTime = persistedSession ? Date.parse(persistedSession.updatedAt) : 0;
     const now = new Date(Math.max(currentTime, Number.isFinite(previousUpdateTime) ? previousUpdateTime + 1 : currentTime)).toISOString();
     const startedAt = persistedSession?.startedAt || now;
+    const capabilityExpiresAt = new Date(Date.now() + PREVIEW_CAPABILITY_TTL_MS).toISOString();
     const capabilityToken = this.deriveCapabilityToken({
       previewId,
       projectId: cleanProjId,
       ownerUserId: project.ownerUserId,
       version: project.version,
-      updatedAt: now
+      capabilityExpiresAt
     });
 
     try {
@@ -840,10 +841,10 @@ export class PreviewRuntimeService {
         lastError: null,
         startedAt,
         updatedAt: now,
-        capabilityExpiresAt: new Date(Date.now() + PREVIEW_CAPABILITY_TTL_MS).toISOString(),
+        capabilityExpiresAt,
         capabilityRevokedAt: null,
       };
-      await projectPersistenceService.upsertPreviewSession({
+      await projectPersistenceService.compareAndSetPreviewSession({
         previewId: session.previewId,
         projectId: session.projectId,
         ownerUserId: session.ownerUserId,
@@ -857,7 +858,7 @@ export class PreviewRuntimeService {
         updatedAt: session.updatedAt,
         capabilityExpiresAt: session.capabilityExpiresAt,
         capabilityRevokedAt: session.capabilityRevokedAt
-      });
+      }, persistedSession?.updatedAt ?? null);
       await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'RUNNING', null);
       this.sessionsById.set(previewId, session);
       this.previewIdByProject.set(cleanProjId, previewId);
@@ -911,30 +912,42 @@ export class PreviewRuntimeService {
     requesterUid: string,
     isAdmin: boolean
   ): Promise<PreviewSessionRecord> {
-    const session = await this.getPreviewSessionStatus(previewId, requesterUid, isAdmin);
-    session.status = 'STOPPED';
-    session.capabilityRevokedAt = new Date().toISOString();
-    // Keep the token stable so previously issued URLs fail with the stopped-session response.
-    session.capabilityToken = this.deriveCapabilityToken(session);
-    session.previewUrl = `/api/preview/sessions/${encodeURIComponent(session.previewId)}/app?token=${encodeURIComponent(session.capabilityToken)}`;
-    await projectPersistenceService.upsertPreviewSession({
-      previewId: session.previewId,
-      projectId: session.projectId,
-      ownerUserId: session.ownerUserId,
-      name: session.name,
-      version: session.version,
-      status: session.status,
-      runtimeMode: session.runtimeMode,
-      entryFile: session.entryFile,
-      lastError: session.lastError,
-      startedAt: session.startedAt,
-      updatedAt: session.updatedAt,
-      capabilityExpiresAt: session.capabilityExpiresAt,
-      capabilityRevokedAt: session.capabilityRevokedAt
-    });
-    await projectPersistenceService.updateProjectPreviewState(session.projectId, session.ownerUserId, 'STOPPED');
-    this.sessionsById.set(previewId, session);
-    return session;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const session = await this.getPreviewSessionStatus(previewId, requesterUid, isAdmin);
+      if (session.status === 'STOPPED' && session.capabilityRevokedAt) return session;
+      const expectedUpdatedAt = session.updatedAt;
+      const nextUpdatedAt = new Date(Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1)).toISOString();
+      session.status = 'STOPPED';
+      session.updatedAt = nextUpdatedAt;
+      session.capabilityRevokedAt = new Date().toISOString();
+      // Capability identity is tied to its expiry generation, so stopping can
+      // advance the state revision while retaining a stable revoked URL.
+      session.capabilityToken = this.deriveCapabilityToken(session);
+      session.previewUrl = `/api/preview/sessions/${encodeURIComponent(session.previewId)}/app?token=${encodeURIComponent(session.capabilityToken)}`;
+      try {
+        await projectPersistenceService.compareAndSetPreviewSession({
+          previewId: session.previewId,
+          projectId: session.projectId,
+          ownerUserId: session.ownerUserId,
+          name: session.name,
+          version: session.version,
+          status: session.status,
+          runtimeMode: session.runtimeMode,
+          entryFile: session.entryFile,
+          lastError: session.lastError,
+          startedAt: session.startedAt,
+          updatedAt: session.updatedAt,
+          capabilityExpiresAt: session.capabilityExpiresAt,
+          capabilityRevokedAt: session.capabilityRevokedAt
+        }, expectedUpdatedAt);
+        await projectPersistenceService.updateProjectPreviewState(session.projectId, session.ownerUserId, 'STOPPED');
+        this.sessionsById.set(previewId, session);
+        return session;
+      } catch (error: any) {
+        if (String(error?.message || '') !== 'PREVIEW_SESSION_CONCURRENT_MODIFICATION' || attempt === 2) throw error;
+      }
+    }
+    throw new Error('PREVIEW_SESSION_CONCURRENT_MODIFICATION');
   }
 
   public async serveIsolatedPreviewHtml(
@@ -976,7 +989,7 @@ export class PreviewRuntimeService {
     session.status = 'RUNNING';
     session.entryFile = bundled.entryFile;
     session.version = project.version;
-    await projectPersistenceService.upsertPreviewSession({
+    await projectPersistenceService.compareAndSetPreviewSession({
       previewId: session.previewId,
       projectId: session.projectId,
       ownerUserId: session.ownerUserId,
@@ -990,7 +1003,7 @@ export class PreviewRuntimeService {
       updatedAt: session.updatedAt,
       capabilityExpiresAt: session.capabilityExpiresAt,
       capabilityRevokedAt: session.capabilityRevokedAt
-    });
+    }, session.updatedAt);
     return { html: bundled.html, session };
   }
 }
