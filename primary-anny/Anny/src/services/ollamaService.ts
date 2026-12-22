@@ -26,6 +26,28 @@ export interface OllamaDiscoveryResult {
   error?: string;
 }
 
+export function isTrustedLanOllamaEndpoint(endpoint: string): boolean {
+  try {
+    const parsed = new URL(String(endpoint || '').trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (isLocalOllamaEndpoint(endpoint) || host.endsWith('.local')) return true;
+
+    const octets = host.split('.').map(part => Number(part));
+    if (octets.length === 4 && octets.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) {
+      const [a, b] = octets;
+      return a === 10 ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 169 && b === 254);
+    }
+
+    return host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:');
+  } catch {
+    return false;
+  }
+}
+
 export function isLocalOllamaEndpoint(endpoint: string): boolean {
   try {
     const parsed = new URL(String(endpoint || '').trim());
@@ -69,9 +91,9 @@ export class OllamaDiscoveryService {
    */
   public async discoverAndTest(): Promise<OllamaDiscoveryResult> {
     const config = envConfigService.getConfig();
-    const allowRemoteEndpoint = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_REMOTE_OLLAMA === 'true';
+    const allowRemoteEndpoint = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_LAN_OLLAMA === 'true';
     const configuredEndpoint = config.ollamaBaseUrl &&
-      (allowRemoteEndpoint || isLocalOllamaEndpoint(config.ollamaBaseUrl))
+      (isLocalOllamaEndpoint(config.ollamaBaseUrl) || (allowRemoteEndpoint && isTrustedLanOllamaEndpoint(config.ollamaBaseUrl)))
       ? config.ollamaBaseUrl
       : '';
     const candidateEndpoints = Array.from(new Set([
@@ -151,7 +173,7 @@ export class OllamaDiscoveryService {
       chatModels: [],
       inferenceTestPassed: false,
       latencyMs: 0,
-      error: 'Ollama endpoint unreachable on loopback. Remote/LAN Ollama endpoints are blocked by default; set ANNY_ALLOW_REMOTE_OLLAMA=true only for an explicitly trusted host.'
+      error: 'Ollama endpoint unreachable on loopback. Remote/LAN Ollama endpoints are blocked by default; set ANNY_ALLOW_LAN_OLLAMA=true only for a private LAN host.'
     };
     this.lastDiscoveryAt = Date.now();
     return this.lastDiscovery;
@@ -172,7 +194,7 @@ export interface OllamaResponse {
  */
 export async function checkOllama(host: string = "http://localhost:11434"): Promise<boolean> {
   const allowRemote = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_REMOTE_OLLAMA === 'true';
-  if (!allowRemote && !isLocalOllamaEndpoint(host)) return false;
+  if (!isLocalOllamaEndpoint(host) && !(allowRemote && isTrustedLanOllamaEndpoint(host))) return false;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 2000); // 2s timeout
 
@@ -200,7 +222,7 @@ export async function* chatOllamaStream(
   host: string = "http://localhost:11434"
 ) {
   const allowRemote = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_REMOTE_OLLAMA === 'true';
-  if (!allowRemote && !isLocalOllamaEndpoint(host)) {
+  if (!isLocalOllamaEndpoint(host) && !(allowRemote && isTrustedLanOllamaEndpoint(host))) {
     throw new Error('OFFLINE_UNAVAILABLE: Remote Ollama endpoints are blocked by default.');
   }
   const payload = {
