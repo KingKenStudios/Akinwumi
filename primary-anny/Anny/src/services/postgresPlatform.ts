@@ -32,6 +32,11 @@ export interface DatabaseRecord {
   [key: string]: any;
 }
 
+export interface PostgresTransactionClient {
+  /** Execute SQL on the active transaction connection only. */
+  query(sql: string, params?: unknown[]): Promise<any>;
+}
+
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
@@ -790,27 +795,46 @@ export class PostgresPlatform {
     return [...this.migrations];
   }
 
-  // Transaction support
-  public async transaction<R>(callback: () => Promise<R>): Promise<R> {
+  // Transaction support. All SQL in a live transaction must use the supplied client.
+  public async transaction<R>(callback: (transaction: PostgresTransactionClient) => Promise<R>): Promise<R> {
+    if (typeof callback !== 'function') throw new Error('POSTGRES_TRANSACTION_CALLBACK_REQUIRED');
+
     if (this.pool) {
       const client = await this.pool.connect();
+      let began = false;
+      let committed = false;
       try {
         await client.query('BEGIN');
-        const result = await callback();
+        began = true;
+        const transaction: PostgresTransactionClient = {
+          query: (sql, params = []) => client.query(sql, params)
+        };
+        const result = await callback(transaction);
         await client.query('COMMIT');
-        await this.logAudit({
-          action: 'TRANSACTION_COMMIT',
-          resource: 'postgres_pool',
-          details: { mode: 'live_pg' }
-        });
+        committed = true;
+        try {
+          await this.logAudit({
+            action: 'TRANSACTION_COMMIT',
+            resource: 'postgres_pool',
+            details: { mode: 'live_pg' }
+          });
+        } catch (auditError) {
+          console.warn('[PostgresPlatform] Transaction committed but audit write failed:', auditError);
+        }
         return result;
       } catch (err: any) {
-        await client.query('ROLLBACK').catch(() => {});
-        await this.logAudit({
-          action: 'TRANSACTION_ROLLBACK',
-          resource: 'postgres_pool',
-          details: { mode: 'live_pg', error: err?.message || String(err) }
-        });
+        if (began && !committed) {
+          try { await client.query('ROLLBACK'); } catch {}
+        }
+        try {
+          await this.logAudit({
+            action: 'TRANSACTION_ROLLBACK',
+            resource: 'postgres_pool',
+            details: { mode: 'live_pg', error: err?.message || String(err) }
+          });
+        } catch (auditError) {
+          console.warn('[PostgresPlatform] Transaction rollback audit write failed:', auditError);
+        }
         console.error('[PostgresPlatform] Transaction rolled back:', err);
         throw err;
       } finally {
@@ -822,8 +846,19 @@ export class PostgresPlatform {
       throw new Error('POSTGRES_NOT_CONFIGURED: durable transactions are required; in-memory transactions are disabled.');
     }
 
+    const snapshot = new Map<string, Map<string, DatabaseRecord>>();
+    for (const [tableName, table] of this.inMemoryTables.entries()) {
+      snapshot.set(tableName, new Map(
+        Array.from(table.entries()).map(([id, record]) => [id, structuredClone(record)])
+      ));
+    }
+    const transaction: PostgresTransactionClient = {
+      query: async () => {
+        throw new Error('POSTGRES_NOT_CONFIGURED: SQL transaction queries are unavailable in memory mode.');
+      }
+    };
     try {
-      const result = await callback();
+      const result = await callback(transaction);
       await this.logAudit({
         action: 'TRANSACTION_COMMIT',
         resource: 'in_memory_tables',
@@ -831,15 +866,17 @@ export class PostgresPlatform {
       });
       return result;
     } catch (err: any) {
-      await this.logAudit({
-        action: 'TRANSACTION_ROLLBACK',
-        resource: 'in_memory_tables',
-        details: { mode: 'memory', error: err?.message || String(err) }
-      });
+      this.inMemoryTables = snapshot;
+      try {
+        await this.logAudit({
+          action: 'TRANSACTION_ROLLBACK',
+          resource: 'in_memory_tables',
+          details: { mode: 'memory', error: err?.message || String(err) }
+        });
+      } catch {}
       console.error('[PostgresPlatform] Transaction rolled back:', err);
       throw err;
     }
-  }
-}
+  }}
 
 export const postgresPlatform = PostgresPlatform.getInstance();
