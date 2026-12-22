@@ -23,7 +23,7 @@ Tiers are derived from usable RAM budget after a reserve, not from total RAM alo
 
 | Tier | Approximate usable RAM budget | Intended behavior |
 |---|---:|---|
-| LEGACY | under 2 GB or fewer than 2 logical CPU cores | UI, files and diagnostics; no local LLM claim |
+| LEGACY | under 4 GB total RAM or fewer than 2 logical CPU cores | UI, files and diagnostics; no local LLM claim |
 | MINIMAL | under 2 GB | No model is recommended unless a model's measured working set fits |
 | LOW | 2–4 GB | Small local model, one foreground task |
 | MEDIUM | 4–8 GB | Small/balanced local model and selected on-demand features |
