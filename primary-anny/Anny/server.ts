@@ -4951,6 +4951,11 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
   app.post("/api/brain/uplink", requireAuth(), async (req, res) => {
     const { url } = req.body || {};
     if (!url || typeof url !== 'string') return res.status(400).json({ error: "Source URL missing" });
+    if (isStrictLocalExecutionPolicy(providerRegistryService.getExecutionPolicy())) {
+      return res.status(503).json({
+        error: "OFFLINE_UNAVAILABLE: External URL retrieval is disabled by the strict local execution policy.",
+      });
+    }
 
     try {
       const { response, finalUrl } = await safePublicFetch(url, {
