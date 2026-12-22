@@ -33,8 +33,8 @@ export function AnnyMainApp() {
   const [isGuest, setIsGuest] = useState(true);
   const [view, setView] = useState<string>('home');
   const [authLoading, setAuthLoading] = useState(false);
-  const [brand, setBrand] = useState("Anny / Robot");
-  const [teamName, setTeamName] = useState("Anny Group Architecture team");
+  const [brand, setBrand] = useState("Akinwumi");
+  const [teamName, setTeamName] = useState("Akinwumi Group Architecture team");
   const [isHardwareMode, setIsHardwareMode] = useState(false);
   const [isPulsing, setIsPulsing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
