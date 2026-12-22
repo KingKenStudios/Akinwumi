@@ -63,107 +63,27 @@ class UniversalProfiler:
         return "Unknown CPU"
     
     def get_gpu_info(self):
-        """GPU detection with CUDA check"""
+        """Return only validated GPU data; unknown graphics memory stays unknown."""
+        hardware = AdaptiveRuntimeProfiler().get_profile()["hardware"]
+        name = hardware.get("gpu_name")
+        vram = hardware.get("gpu_vram_gb")
+        backend = hardware.get("gpu_backend")
         gpus = []
-        has_cuda = False
-        cuda_version = None
-        
-        # NVIDIA CUDA check
-        try:
-            result = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", 
-                                   "--format=csv,noheader"], capture_output=True, text=True)
-            if result.returncode == 0:
-                for line in result.stdout.strip().split("\n"):
-                    parts = [p.strip() for p in line.split(",")]
-                    if len(parts) >= 2:
-                        gpus.append({
-                            "name": parts[0],
-                            "vram_gb": round(int(parts[1].replace("MiB", "").replace("MB", "")) / 1024, 1),
-                            "type": "nvidia",
-                            "cuda_capable": True
-                        })
-                has_cuda = True
-                # Get CUDA version
-                cv = subprocess.run(["nvcc", "--version"], capture_output=True, text=True)
-                if cv.returncode == 0:
-                    for line in cv.stdout.split("\n"):
-                        if "release" in line:
-                            cuda_version = line.split("release")[-1].split(",")[0].strip()
-        except FileNotFoundError:
-            pass
-        
-        # AMD GPU check (Linux)
-        if not gpus and self.os_name == "Linux":
-            try:
-                result = subprocess.run(["lspci"], capture_output=True, text=True)
-                if "AMD" in result.stdout or "Radeon" in result.stdout:
-                    for line in result.stdout.split("\n"):
-                        if "VGA" in line and ("AMD" in line or "Radeon" in line):
-                            gpus.append({
-                                "name": line.split(":")[-1].strip(),
-                                "vram_gb": 0,  # Unknown without specific tools
-                                "type": "amd",
-                                "cuda_capable": False
-                            })
-            except:
-                pass
-        
-        # Apple Silicon
-        if self.os_name == "Darwin":
-            try:
-                result = subprocess.run(["system_profiler", "SPDisplaysDataType"], 
-                                      capture_output=True, text=True)
-                output = result.stdout
-                if "Apple M" in output:
-                    # Extract M1/M2/M3 and RAM shared
-                    import re
-                    chip_match = re.search(r'Apple M\d+', output)
-                    chip = chip_match.group(0) if chip_match else "Apple Silicon"
-                    gpus.append({
-                        "name": chip,
-                        "vram_gb": self.get_ram_gb() * 0.5,  # Shared memory approximation
-                        "type": "apple_silicon",
-                        "cuda_capable": False,
-                        "metal_capable": True
-                    })
-            except:
-                pass
-        
-        # Windows DirectX/WMI fallback
-        if self.os_name == "Windows" and not gpus:
-            try:
-                import wmi
-                c = wmi.WMI()
-                for gpu in c.Win32_VideoController():
-                    if gpu.AdapterRAM:
-                        vram = round(int(gpu.AdapterRAM) / (1024**3), 1)
-                    else:
-                        vram = 0
-                    gpus.append({
-                        "name": gpu.Name,
-                        "vram_gb": vram,
-                        "type": "unknown",
-                        "cuda_capable": False
-                    })
-            except ImportError:
-                pass
-        
-        # Integrated graphics fallback
-        if not gpus:
+        if name:
             gpus.append({
-                "name": "Integrated Graphics",
-                "vram_gb": 0,
-                "type": "integrated",
-                "cuda_capable": False
+                "name": name,
+                "vram_gb": vram,
+                "type": backend or "unverified",
+                "cuda_capable": backend == "cuda",
+                "metal_capable": backend == "metal",
             })
-        
         return {
             "gpus": gpus,
-            "has_cuda": has_cuda,
-            "cuda_version": cuda_version,
-            "has_metal": any(g.get("metal_capable") for g in gpus)
+            "has_cuda": backend == "cuda",
+            "cuda_version": None,
+            "has_metal": backend == "metal",
         }
-    
+
     def get_storage_info(self):
         """Disk space info"""
         disk = psutil.disk_usage("/")
