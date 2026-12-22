@@ -872,6 +872,9 @@ export class AIProviderPlatform {
               (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
             );
             if (installedMatch && !eligibleMatch) {
+              if (requiresVision && !isOllamaVisionModel(installedMatch.name)) {
+                throw new Error('OFFLINE_UNAVAILABLE: The requested installed model does not support local vision input.');
+              }
               const estimate = estimateLocalModelRamGb(installedMatch);
               throw new Error(`OFFLINE_UNAVAILABLE: Requested local model needs an estimated ${estimate} GB, but this device currently has a safe model budget of ${hardware.usableRamBudgetGb} GB.`);
             }
