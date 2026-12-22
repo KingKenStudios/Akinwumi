@@ -2726,8 +2726,14 @@ async function startServer() {
     const ollamaModels = ollamaProv ? [...ollamaProv.availableModels] : [];
     listing.ollama = ollamaModels;
     const execPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = isStrictLocalExecutionPolicy(execPolicy);
+    if (strictLocal) {
+      for (const providerId of Object.keys(listing) as Array<keyof typeof listing>) {
+        if (providerId !== 'ollama') listing[providerId] = [];
+      }
+    }
     const registry = discoverRegisteredModels({
-      executionMode: execPolicy.mode,
+      executionMode: strictLocal ? 'OFFLINE_ONLY' : execPolicy.mode,
       ollamaModels,
     });
     res.json({
