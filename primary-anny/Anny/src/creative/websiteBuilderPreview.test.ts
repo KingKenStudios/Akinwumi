@@ -57,7 +57,7 @@ test('projectPersistenceService persists, reloads from disk, bumps versions, and
 
   // Reload from disk into memory
   projectPersistenceService.setPersistencePathForTests(storeFile);
-  const reloaded = await projectPersistenceService.getProjectById(projId);
+  const reloaded = await projectPersistenceService.getProjectByIdForOwner(projId, 'user_owner_1');
   assert.ok(reloaded);
   assert.equal(reloaded.name, 'Alpha Commerce');
   assert.equal(reloaded.ownerUserId, 'user_owner_1');
@@ -125,8 +125,8 @@ test('projectPersistenceService accepts empty {} snapshots and isolates concurre
     projectPersistenceService.updateProjectFiles(projB, 'user_1', { '/src/B.tsx': 'export const B = 99;' }),
   ]);
 
-  const loadedA = await projectPersistenceService.getProjectById(projA);
-  const loadedB = await projectPersistenceService.getProjectById(projB);
+  const loadedA = await projectPersistenceService.getProjectByIdForOwner(projA, 'user_1');
+  const loadedB = await projectPersistenceService.getProjectByIdForOwner(projB, 'user_1');
 
   assert.ok(loadedA);
   assert.equal(loadedA.files_count, 0);
