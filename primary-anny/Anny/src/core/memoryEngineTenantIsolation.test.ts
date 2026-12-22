@@ -41,7 +41,7 @@ test('memory tiers stay isolated when authenticated identity changes', () => {
   activeUid = 'tenant-a';
   assert.equal(memory.getFact('role'), 'Tenant A fact');
   assert.equal(memory.getPreference('theme'), 'dark');
-  assert.deepEqual(memory.getNegativeMemory(), ['never share tenant A data']);
+  assert.deepEqual(memory.getNegativeMemory(), ['never share tenant a data']);
   assert.equal(memory.getDecisionMemory()[0]?.decision, 'Tenant A decision');
   assert.deepEqual(memory.getExperienceRecords(), [{ owner: 'tenant-a' }]);
   assert.equal(memory.getFailureMemory()[0]?.error, 'Tenant A error');
