@@ -654,7 +654,7 @@ async function startServer() {
         {
           id: "cloud_llm",
           label: "Cloud AI Providers (Gemini / Multi-Provider)",
-          status: execPolicy.mode === "OFFLINE_ONLY"
+          status: isStrictLocalExecutionPolicy(execPolicy)
             ? "unavailable"
             : (hasCloudAi ? "available_online" : "requires_optional_provider")
         },
@@ -2746,7 +2746,7 @@ async function startServer() {
       const policy = providerRegistryService.getExecutionPolicy();
       if (isStrictLocalExecutionPolicy(policy)) {
         if (provider && provider !== 'ollama') {
-          return res.status(503).json({ error: `OFFLINE_UNAVAILABLE: Provider "${provider}" is disabled in OFFLINE_ONLY mode.` });
+          return res.status(503).json({ error: `OFFLINE_UNAVAILABLE: Provider "${provider}" is disabled by the strict local execution policy.` });
         }
         const result = await enterpriseModelRouter.executeRoutedChat(
           messages,
@@ -2802,7 +2802,7 @@ async function startServer() {
           ...p,
           configured: false,
           status: 'UNCONFIGURED' as const,
-          detail: 'Disabled while ANNY is in OFFLINE_ONLY execution policy.',
+          detail: 'Disabled while Akinwumi is using a strict local execution policy.',
         };
       }
       return p;
@@ -3021,7 +3021,7 @@ async function startServer() {
         provider: 'offline',
         model: 'none',
         errorCode: 'AUDIO_RENDERER_NOT_CONFIGURED',
-        error: 'Cloud Voice TTS generation is disabled while ANNY is in OFFLINE_ONLY mode.',
+        error: 'Cloud Voice TTS generation is disabled by the strict local execution policy.',
       });
     }
     const ownerUserId = req.authUser?.uid || req.user?.userId || req.user?.id || 'anonymous';
@@ -3152,7 +3152,7 @@ async function startServer() {
     const isOfflineOnly = isStrictLocalExecutionPolicy(execPolicy);
     const limitations: string[] = [];
     if (isOfflineOnly) {
-      limitations.push('Server execution policy is OFFLINE_ONLY; cloud live vision is disabled.');
+      limitations.push('Strict local execution policy is active; cloud live vision is disabled.');
     } else if (!hasGemini) {
       limitations.push('Server GEMINI_API_KEY is not configured; online live vision and frame analysis are unavailable.');
     }
@@ -3348,7 +3348,7 @@ async function startServer() {
     const execPolicy = providerRegistryService.getExecutionPolicy();
     if (isStrictLocalExecutionPolicy(execPolicy)) {
       return res.status(503).json({
-        error: "OFFLINE_ONLY mode active and no local STT service (LOCAL_STT_URL / WHISPER_CPP_URL / whisper-cli) is configured.",
+        error: "Strict local execution policy active and no local STT service (LOCAL_STT_URL / WHISPER_CPP_URL / whisper-cli) is configured.",
       });
     }
 
@@ -3517,7 +3517,7 @@ async function startServer() {
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
     if (isStrictLocalExecutionPolicy(execPolicy)) {
-      return res.status(503).json({ error: "OFFLINE_ONLY mode active: live web search is disabled." });
+      return res.status(503).json({ error: "Strict local execution policy active: live web search is disabled." });
     }
 
     const targetUrl = urlStr || (/^https?:\/\/\S+$/i.test(searchStr) ? searchStr : '');
@@ -4463,7 +4463,7 @@ async function startServer() {
         });
       } catch (offlineErr: any) {
         return res.status(503).json({
-          error: offlineErr?.message || 'OFFLINE_UNAVAILABLE: Local Ollama inference is unavailable in OFFLINE_ONLY mode.'
+          error: offlineErr?.message || 'OFFLINE_UNAVAILABLE: Local Ollama inference is unavailable under the strict local execution policy.'
         });
       }
     }
