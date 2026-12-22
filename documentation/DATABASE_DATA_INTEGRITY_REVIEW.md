@@ -98,7 +98,7 @@ A live PostgreSQL integration test has now been added. The CI verify job starts 
 
 The persistence service now exposes `getProjectByIdForOwner` with `project_id` and `owner_user_id` in the SQL predicate, plus `getProjectByIdForAdmin` which requires an explicit administrator authorization flag. The legacy unscoped `getProjectById` helper is now private to the persistence service; request-facing server and preview-runtime paths use the scoped APIs. Internal upsert, preview-session, file-update, and delete operations retain an internal lookup followed by explicit owner/admin checks before returning or mutating data. Regression tests cover cross-tenant cache isolation, SQL owner filtering, and admin gating. These passed in the latest CI run.
 
-**Remaining review:** preview-session lookup methods keyed only by preview/project ID should be checked against every caller to ensure a server-side owner or capability authorization is always enforced.
+Preview-session metadata lookups now have explicit owner-scoped and admin-gated methods. Authenticated status/refresh/stop paths use owner/admin lookups with SQL owner predicates; the unauthenticated preview-serving path uses a separately named capability-ID lookup and verifies the signed capability with a timing-safe comparison before serving files. The preview project state update uses the project's verified owner, including when an administrator initiates the preview. In-memory regression tests cover tenant isolation and admin gating.
 
 ### Remaining open issues
 
@@ -110,9 +110,8 @@ The persistence service now exposes `getProjectByIdForOwner` with `project_id` a
 
 1. Keep memory identity isolation verified across authenticated identity switches and sign-out/sign-in transitions.
 2. Complete the owner-scoped PostgreSQL access migration and verify it in CI plus real PostgreSQL integration tests.
-3. Complete preview-session read authorization review and test all user-facing callers.
-4. Verify the transaction-client API against a real PostgreSQL service and add concurrent transaction tests.
-5. Change audit-log IDs to cryptographic IDs and define a safe disposition for pre-existing anonymous rows.
+3. Add live PostgreSQL coverage for preview-session owner predicates and concurrent transaction stress.
+4. Change audit-log IDs to cryptographic IDs and define a safe disposition for pre-existing anonymous rows.
 
 ## Verification still required
 
