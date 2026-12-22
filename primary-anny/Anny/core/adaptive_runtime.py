@@ -116,7 +116,7 @@ class AdaptiveRuntimeProfiler:
             concurrency = 1
 
         free_disk = s.free_disk_gb
-        disk_ok = free_disk is None or free_disk >= 3.0
+        disk_ok = free_disk is not None and free_disk >= 3.0
         if tier == "LEGACY" or not eligible_models:
             selected = None
             local_inference = False
