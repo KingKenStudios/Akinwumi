@@ -3,7 +3,7 @@
 Review target: `feat/adaptive-multilaptop-runtime`  
 Review baseline: `754863a080ca1935623cc61e527759800e05a377`  
 Date: 2026-12-22  
-Status: **Memory isolation and owner-scoped PostgreSQL access implemented on the development branch; CI verification for the latest database changes is pending. Project lookup and transaction remediation remain open.**
+Status: **Memory, project, preview-session owner scoping, transaction-client binding, UUID audit IDs, and live PostgreSQL tenant/commit/rollback coverage are implemented on the development branch. A concurrent-transaction integration regression was added at PR head `01a6105` and is awaiting CI. Preview-capability expiry/revocation remains an open hardening item.**
 
 ## Scope
 
@@ -103,7 +103,7 @@ Preview-session metadata lookups now have explicit owner-scoped and admin-gated 
 ### Remaining open issues
 
 - Audit-log IDs now use Node's cryptographic UUID v4 generator; a regression test verifies UUID format and uniqueness. Existing audit rows are not rewritten because their IDs remain valid primary keys. Legacy private rows with owner `anonymous` are intentionally not reassigned to any account; owner-scoped APIs cannot read them as a normal user. If historical recovery is required, export/review must be performed by an authorized administrator and explicitly claimed by the rightful owner, never by automatic migration.
-- A real PostgreSQL integration test is still required for cross-tenant access, transaction rollback/commit, and concurrent write behavior. The S3 integration job does not test PostgreSQL.
+- Live PostgreSQL integration now verifies memory/studio tenant predicates, preview-session owner predicates/admin gating, and transaction commit/rollback. A separate overlapping-transaction isolation test was added at PR head `01a6105`; its CI result is pending. The S3 integration job does not test PostgreSQL.
 - Existing process-local memory isolation does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
 
 ## Remediation order
@@ -124,3 +124,9 @@ Preview-session metadata lookups now have explicit owner-scoped and admin-gated 
 ## Change-control note
 
 This review records risks and a safe remediation sequence. It does not change database semantics or existing user data. The development PR remains unmerged; production/main is not modified.
+
+### Preview capability lifetime — follow-up hardening required
+
+The preview capability is an HMAC-SHA256 token derived from a server-held secret and the preview/session identity plus its persisted `updatedAt` value. Serving validates the supplied token using a timing-safe comparison, and stopped sessions are rejected. This provides integrity and stop-state enforcement, but the current token has no independent expiry timestamp or explicit revocation record. If a capability URL is copied or exposed while its session remains active, it can remain usable until the session's signed identity changes or the session is stopped.
+
+Before treating preview capability lifecycle as complete, add a bounded lifetime and explicit revocation semantics, persist the expiry/revocation state, and test expiry, stop/revoke, restart, secret rotation, and concurrent status changes. Do not silently invalidate existing capabilities without a documented migration/compatibility plan.
