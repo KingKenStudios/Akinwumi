@@ -102,7 +102,7 @@ Preview-session metadata lookups now have explicit owner-scoped and admin-gated 
 
 ### Remaining open issues
 
-- Generic audit-log IDs still use non-cryptographic randomness.
+- Audit-log IDs now use Node's cryptographic UUID v4 generator; a regression test verifies UUID format and uniqueness. Existing audit rows are not rewritten because their IDs remain valid primary keys.
 - A real PostgreSQL integration test is still required for cross-tenant access, transaction rollback/commit, and concurrent write behavior. The S3 integration job does not test PostgreSQL.
 - Existing process-local memory isolation does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
 
@@ -111,7 +111,7 @@ Preview-session metadata lookups now have explicit owner-scoped and admin-gated 
 1. Keep memory identity isolation verified across authenticated identity switches and sign-out/sign-in transitions.
 2. Complete the owner-scoped PostgreSQL access migration and verify it in CI plus real PostgreSQL integration tests.
 3. Add live PostgreSQL coverage for preview-session owner predicates and concurrent transaction stress.
-4. Change audit-log IDs to cryptographic IDs and define a safe disposition for pre-existing anonymous rows.
+4. Define a safe disposition for pre-existing anonymous rows; do not silently assign them to a real user.
 
 ## Verification still required
 
