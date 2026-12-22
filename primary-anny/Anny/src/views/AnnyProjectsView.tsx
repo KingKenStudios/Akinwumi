@@ -220,7 +220,7 @@ export const AnnyProjectsView: React.FC<AnnyProjectsViewProps> = ({
             AI Projects
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Reopen, preview, edit, and manage websites and applications built with ANNY.
+            Reopen, preview, edit, and manage websites and applications built with Akinwumi.
           </p>
         </div>
 
@@ -292,7 +292,7 @@ export const AnnyProjectsView: React.FC<AnnyProjectsViewProps> = ({
           <Folder className="w-10 h-10 text-slate-500 mx-auto" />
           <div className="text-sm font-semibold text-white">No saved projects match this view</div>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Ask ANNY to build a website or application and it will be automatically saved here for instant preview and editing.
+            Ask Akinwumi to build a website or application and it will be automatically saved here for instant preview and editing.
           </p>
           <button
             type="button"
