@@ -92,7 +92,7 @@ export const AnnyAgentsView: React.FC<AnnyAgentsViewProps> = ({
           name: doc.data().name || 'Custom Agent',
           role: doc.data().role || 'Agent',
           description: doc.data().description || '',
-          model: doc.data().model || 'Anny Core',
+          model: doc.data().model || 'Akinwumi Core',
           icon: Bot,
           color: 'from-cyan-500 to-blue-600',
           activeStatus: 'Ready',
@@ -114,7 +114,7 @@ export const AnnyAgentsView: React.FC<AnnyAgentsViewProps> = ({
           <div className="flex items-center gap-3 mb-2">
             <MobileLogoMenu onToggleMobileMenu={onToggleMobileMenu} />
             <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold uppercase tracking-wider">
-              Anny Application
+              Akinwumi Application
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white mt-1 flex items-center gap-2.5">
