@@ -45,6 +45,16 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Compile changed Python runtime modules
+        run: |
+          python -m py_compile \
+            primary-anny/Anny/core/adaptive_runtime.py \
+            primary-anny/Anny/core/hardware.py \
+            primary-anny/Anny/core/orchestrator.py \
+            primary-anny/Anny/ai/ollama_client.py \
+            primary-anny/Anny/ai_router.py \
+            primary-anny/Anny/detect_system.py
+
       - name: Run adaptive multi-laptop runtime tests
         run: python -m unittest discover -s primary-anny/Anny/core -p 'test_*.py' -v
 
