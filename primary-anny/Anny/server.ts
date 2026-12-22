@@ -4486,7 +4486,7 @@ async function startServer() {
         });
         const result = await enterpriseModelRouter.executeRoutedChat(
           localMessages,
-          { taskCategory: 'general', preferOffline: true },
+          { taskCategory: Array.isArray(images) && images.length > 0 ? 'vision' : 'general', preferOffline: true },
           { systemPrompt, temperature }
         );
         return res.json({
