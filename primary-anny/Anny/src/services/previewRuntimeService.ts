@@ -250,11 +250,11 @@ export class PreviewRuntimeService {
   }
 
   private async loadPersistedSession(previewId: string, requesterUid?: string, isAdmin = false): Promise<PreviewSessionRecord | null> {
-    const persisted = requesterUid
-      ? await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, requesterUid)
-      : isAdmin
-        ? await projectPersistenceService.getPreviewSessionByIdForAdmin(previewId, true)
-        : await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, '');
+    const persisted = isAdmin
+      ? await projectPersistenceService.getPreviewSessionByIdForAdmin(previewId, true)
+      : requesterUid
+        ? await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, requesterUid)
+        : await projectPersistenceService.getPreviewSessionByCapabilityId(previewId);
     if (!persisted) return null;
     const session = this.restoreSession(persisted);
     this.sessionsById.set(session.previewId, session);
