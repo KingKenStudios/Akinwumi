@@ -9,7 +9,7 @@ import { envConfigService } from '../services/envConfigService';
 import { isInstalledOllamaModel, resolveOllamaModel } from '../services/ollamaModelSelection';
 import { providerRegistryService, ProviderDefinition, ModelDefinition } from '../services/providerRegistryService';
 import { adaptiveIntelligenceEngine } from './AdaptiveIntelligenceEngine';
-import { getAdaptiveHardwareProfile, filterLocalModelsByBudget } from '../services/adaptiveHardwareProfile';
+import { estimateLocalModelRamGb, getAdaptiveHardwareProfile, filterLocalModelsByBudget } from '../services/adaptiveHardwareProfile';
 import { ollamaDiscoveryService } from '../services/ollamaService';
 
 export type TaskCategory = 
@@ -282,7 +282,9 @@ export class ModelRouter {
         };
       }),
       hardware.usableRamBudgetGb
-    ).map(model => model.name);
+    )
+      .sort((a, b) => estimateLocalModelRamGb(b) - estimateLocalModelRamGb(a))
+      .map(model => model.name);
     if (resourceEligibleModels.length === 0) return null;
 
     const requiredCap = TASK_TO_CAPABILITY_MAP[taskCategory] || 'GENERAL';
