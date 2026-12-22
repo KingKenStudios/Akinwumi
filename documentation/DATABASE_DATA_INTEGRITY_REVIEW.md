@@ -1,9 +1,9 @@
 # Akinwumi Database and Data-Integrity Review
 
 Review target: `feat/adaptive-multilaptop-runtime`  
-Review baseline: `754863a080ca1935623cc61e527759800e05a377`  
+Review baseline: `d8f9420a2b7a1fdf20987021b892fe512a6b84f0`  
 Date: 2026-12-22  
-Status: **Memory isolation, owner-scoped project/preview access, transaction-client binding, UUID audit IDs, and PostgreSQL tenant/transaction/concurrency coverage are implemented on the development branch. Preview capability URLs now expire after 24 hours and have persisted revocation; legacy PostgreSQL/disk migration, stop/restart, expiry, and secret-rotation regression coverage has been added. Verification of the newest commits is pending CI. Concurrent stop/refresh race behavior remains a follow-up.**
+Status: **Memory isolation, owner-scoped project/preview access, transaction-client binding, UUID audit IDs, preview capability expiry/revocation, compare-and-set preview lifecycle transitions, and refresh-session identity binding are implemented on the development branch. Regression coverage has been added for tenant access, preview stop/refresh races, and auth identity mismatches. CI for the newest code changes is in progress; do not treat this review as a final release sign-off.**
 
 ## Scope
 
@@ -127,7 +127,7 @@ This review records risks and a safe remediation sequence. It does not change da
 
 ### Preview capability lifetime — bounded expiry and persisted revocation implemented; verification pending
 
-Preview capability URLs now have a 24-hour lifetime. Capability HMACs are bound to the expiry generation rather than the mutable session-state timestamp: refresh issues a new expiry/token, while stop can advance the state revision without changing the revoked URL. Existing preview URLs issued by the earlier HMAC format must be reopened/refreshed after this update; the stored session data and expiry migration remain compatible. The persisted preview-session record stores `capability_expires_at` and `capability_revoked_at`; serving checks the token with a timing-safe comparison, rejects revoked/stopped sessions, and rejects missing, malformed, or elapsed expiry timestamps. Stopping a session records revocation. Creating or refreshing a session issues a new expiry and clears the prior revocation marker; the token identity also changes with the session update timestamp, invalidating the prior URL.
+Preview capability URLs now have a 24-hour lifetime. Capability HMACs are bound to the expiry generation rather than the mutable session-state timestamp: refresh issues a new expiry/token, while stop can advance the state revision without changing the revoked URL. Existing preview URLs issued by the earlier HMAC format must be reopened/refreshed after this update; the stored session data and expiry migration remain compatible. The persisted preview-session record stores `capability_expires_at` and `capability_revoked_at`; serving checks the token with a timing-safe comparison, rejects revoked/stopped sessions, and rejects missing, malformed, or elapsed expiry timestamps. Stopping a session records revocation. Creating or refreshing a session issues a new expiry and clears the prior revocation marker; the capability token is bound to that expiry generation, so refresh rotates the token while stop can advance the mutable session-state timestamp without changing the now-revoked URL.
 
 PostgreSQL schema initialization adds the lifecycle columns to existing installations. Existing active rows receive an expiry of `updated_at + 24 hours`; existing stopped rows are migrated as revoked. Disk-backed legacy sessions receive the same expiry derivation when loaded, with stopped sessions treated as revoked. Consequently, old links are not granted a fresh 24-hour window by migration: if their original update time is older than 24 hours, they expire immediately after upgrade. Users can create/refresh a preview to obtain a new capability URL.
 
