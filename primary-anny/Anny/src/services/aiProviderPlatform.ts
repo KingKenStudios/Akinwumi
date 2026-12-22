@@ -1020,6 +1020,27 @@ export class AIProviderPlatform {
 
   // Embeddings generation. No synthetic vectors or silent provider substitution are allowed.
   public async embeddings(text: string, provider?: AIProviderId): Promise<{ embedding: number[]; provider: AIProviderId }> {
+    const policy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = policy.mode === 'OFFLINE_ONLY' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst);
+    const hardware = getAdaptiveHardwareProfile();
+    const discovery = strictLocal ? ollamaDiscoveryService.getLastDiscovery() : null;
+    const localEmbedding = discovery?.discoveredModels.find(model =>
+      isOllamaEmbeddingModel(model.name)
+    );
+    const modelRam = localEmbedding
+      ? estimateLocalModelRamGb(localEmbedding)
+      : strictLocal
+        ? Math.max(8, hardware.usableRamBudgetGb)
+        : 1;
+    const slots = Math.max(1, Math.min(
+      hardware.maxParallelTasks,
+      Math.floor(Math.max(1, hardware.usableRamBudgetGb) / modelRam)
+    ));
+    return adaptiveInferenceGate.run(slots, () => this.embeddingsInternal(text, provider));
+  }
+
+  private async embeddingsInternal(text: string, provider?: AIProviderId): Promise<{ embedding: number[]; provider: AIProviderId }> {
     const config = envConfigService.getConfig();
     const executionPolicy = providerRegistryService.getExecutionPolicy();
     const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
