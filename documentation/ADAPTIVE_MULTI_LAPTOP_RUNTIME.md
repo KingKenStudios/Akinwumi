@@ -36,6 +36,12 @@ Tiers are derived from usable RAM budget after a reserve, not from total RAM alo
 
 These are starting estimates, not guaranteed performance classes. The model catalog includes approximate quantized working-set estimates; actual memory depends on quantization, context length, runtime, OS, and concurrent applications.
 
+## Application model-routing integration
+
+The Node server refreshes host total RAM, currently free RAM, and logical CPU count before API requests. The TypeScript model router uses that live snapshot to classify the host and filter installed Ollama models against a conservative RAM estimate. Ollama's reported model file size is preferred; parameter count and quantization are fallback inputs. Unknown model sizes receive a conservative estimate. Browser-only execution uses coarse `navigator.deviceMemory` and CPU hints because browsers do not expose exact free RAM.
+
+The Python adaptive profiler and TypeScript router are separate runtime entry points but follow the same safety principle: choose only an installed local model that fits the current estimated budget. Both fail closed rather than silently switching to cloud inference.
+
 ## Current limitations
 
 - GPU detection is intentionally conservative: the adaptive profiler reports GPU memory/backend as unknown until a validated platform-specific detector supplies it. This avoids claiming acceleration that has not been detected.
