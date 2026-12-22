@@ -42,11 +42,11 @@ This runs the engine at `http://127.0.0.1:8765`. The main app's server proxies `
 
 ## Persistent and offline vector memory
 
-ANNY supports two distinct vector-storage modes:
+AKINWUMI supports two distinct vector-storage modes:
 
-- **Remote Qdrant:** when `QDRANT_URL` is configured, ANNY uses the real Qdrant REST API for collection creation, vector upserts, and semantic search. Qdrant's storage volume in `docker-compose.yml` is named `anny_qdrant`, so its data survives container recreation.
-- **Browser offline storage:** when no remote Qdrant URL is configured and the app is running in a browser, ANNY stores vectors in IndexedDB on that device. This survives browser reloads, but it is local to that browser profile and is not automatically synced or backed up.
-- **Volatile fallback:** runtimes without remote Qdrant or browser IndexedDB use process memory only. ANNY reports this as volatile and it is lost when the process exits.
+- **Remote Qdrant:** when `QDRANT_URL` is configured, AKINWUMI uses the real Qdrant REST API for collection creation, vector upserts, and semantic search. Qdrant's storage volume in `docker-compose.yml` is named `anny_qdrant`, so its data survives container recreation.
+- **Browser offline storage:** when no remote Qdrant URL is configured and the app is running in a browser, AKINWUMI stores vectors in IndexedDB on that device. This survives browser reloads, but it is local to that browser profile and is not automatically synced or backed up.
+- **Volatile fallback:** runtimes without remote Qdrant or browser IndexedDB use process memory only. AKINWUMI reports this as volatile and it is lost when the process exits.
 
 ### Start the bundled Qdrant service
 
@@ -56,18 +56,18 @@ From this directory, run:
 docker compose up -d qdrant
 ```
 
-The ANNY container in the same Compose project is configured to use `http://qdrant:6333` by default. For a remote Qdrant instance, set `QDRANT_URL` to its HTTP(S) endpoint and optionally set `QDRANT_API_KEY`; Compose forwards both values to the application container.
+The AKINWUMI container in the same Compose project is configured to use `http://qdrant:6333` by default. For a remote Qdrant instance, set `QDRANT_URL` to its HTTP(S) endpoint and optionally set `QDRANT_API_KEY`; Compose forwards both values to the application container.
 
-A real embedding provider is still required for semantic indexing and search. Storage availability alone does not create embeddings. ANNY reports remote Qdrant as connected only after a live request succeeds, and a configured-but-unreachable Qdrant endpoint does not silently fall back to volatile storage.
+A real embedding provider is still required for semantic indexing and search. Storage availability alone does not create embeddings. AKINWUMI reports remote Qdrant as connected only after a live request succeeds, and a configured-but-unreachable Qdrant endpoint does not silently fall back to volatile storage.
 
 **Operational note:** browser IndexedDB is device-local storage, not a backup system. Export or back up important source documents separately.
 
 
 ## Durable server authentication sessions
 
-Server-issued guest and administrator sessions use PostgreSQL-backed revocation state when `DATABASE_URL` is configured. ANNY stores SHA-256 hashes of access and refresh credentials, never the raw bearer tokens. Refresh rotation consumes the previous refresh hash and inserts its replacement in one database transaction, preventing a refresh-token replay from creating multiple active sessions.
+Server-issued guest and administrator sessions use PostgreSQL-backed revocation state when `DATABASE_URL` is configured. AKINWUMI stores SHA-256 hashes of access and refresh credentials, never the raw bearer tokens. Refresh rotation consumes the previous refresh hash and inserts its replacement in one database transaction, preventing a refresh-token replay from creating multiple active sessions.
 
-- In production, durable session storage is required. If PostgreSQL is not configured or the session registry is unavailable, ANNY refuses to issue or accept server-signed sessions rather than silently treating process memory as durable.
+- In production, durable session storage is required. If PostgreSQL is not configured or the session registry is unavailable, AKINWUMI refuses to issue or accept server-signed sessions rather than silently treating process memory as durable.
 - In local development and tests without PostgreSQL, the existing in-process session mode remains available. It is not restart-safe or shared between server instances.
 - Firebase ID-token verification remains a separate identity path and is still validated against Google's signing certificates and the configured Firebase project.
 - Logout and administrator logout report a temporary service error if durable revocation cannot be confirmed.
@@ -77,7 +77,7 @@ The `auth_sessions` table and indexes are created additively with `CREATE TABLE 
 
 ### Persistent offline keyword retrieval
 
-Browser ANNY also persists tenant-owned BM25 keyword chunks in the `keyword_chunks` IndexedDB object store. The database upgrades additively from version 1 to version 2, retaining the existing vector collection store. Keyword reads require an owner ID and query the owner index, so records belonging to other users are not included in retrieval.
+Browser AKINWUMI also persists tenant-owned BM25 keyword chunks in the `keyword_chunks` IndexedDB object store. The database upgrades additively from version 1 to version 2, retaining the existing vector collection store. Keyword reads require an owner ID and query the owner index, so records belonging to other users are not included in retrieval.
 
 This is device-local persistence. Server-side Node runtimes without IndexedDB still use the in-process keyword index unless a separate durable server-side knowledge store is configured; they must not be described as restart-safe BM25 storage.
 
@@ -89,7 +89,7 @@ Preview-session metadata is persisted with the project store, using PostgreSQL w
 Preview capability credentials are derived with HMAC-SHA-256 from the preview identity and a stable server secret. The raw capability token is never stored in PostgreSQL or the project JSON file.
 
 - In production, set a strong, stable `SESSION_SECRET`; preview creation fails closed if it is missing or weak.
-- In local development, ANNY creates `.anny-data/preview-capability.key` with mode `0600`, keeps the local data directory at mode `0700`, and reuses the key across restarts. The entire `.anny-data/` directory is Git-ignored.
+- In local development, AKINWUMI creates `.anny-data/preview-capability.key` with mode `0600`, keeps the local data directory at mode `0700`, and reuses the key across restarts. The entire `.anny-data/` directory is Git-ignored.
 - If PostgreSQL is configured but the durable preview-session registry is unavailable, preview status, refresh, stop, and serving return a service-unavailable response instead of trusting stale process memory.
 - Preview session ownership is checked against the owning persisted project.
 
@@ -101,9 +101,9 @@ The local project store now records deletion tombstones in `.anny-data/projects.
 
 ## Verified offline Ollama inference
 
-ANNY discovers the active Ollama endpoint from `OLLAMA_BASE_URL` and local loopback candidates, verifies installed models, and runs a real inference probe before reporting the local provider as healthy. Chat requests use the endpoint that was actually discovered rather than assuming the environment URL is populated.
+AKINWUMI discovers the active Ollama endpoint from `OLLAMA_BASE_URL` and local loopback candidates, verifies installed models, and runs a real inference probe before reporting the local provider as healthy. Chat requests use the endpoint that was actually discovered rather than assuming the environment URL is populated.
 
-- If no model is explicitly selected, ANNY chooses the first installed local model.
+- If no model is explicitly selected, AKINWUMI chooses the first installed local model.
 - Explicit model names must match an installed model; an unavailable tag is not silently replaced by a different model.
 - Local chat supports text and JSON response format; image input is sent only to model names identified as vision-capable. Function-tool declarations are passed to Ollama, but actual tool calling depends on the selected model's support.
 - CPU-based local inference has a longer default request timeout to accommodate first-load model initialization.
@@ -125,13 +125,13 @@ Use the separate verified workspace compilation/preview pipeline where it is act
 
 ## Preview render verification
 
-A preview route being selected is not proof that the generated artifact rendered. The current preview health routine does not have independent evidence from each viewer (iframe load/target DOM, image decode, PDF page render, or simulator output). It therefore reports `ROUTED_UNVERIFIED` / `DEGRADED` instead of counting the host ANNY page DOM as successful artifact rendering.
+A preview route being selected is not proof that the generated artifact rendered. The current preview health routine does not have independent evidence from each viewer (iframe load/target DOM, image decode, PDF page render, or simulator output). It therefore reports `ROUTED_UNVERIFIED` / `DEGRADED` instead of counting the host AKINWUMI page DOM as successful artifact rendering.
 
 
 ## Offline semantic embeddings
 
-Set `EMBEDDING_PROVIDER=ollama` to force local-only embeddings even when cloud credentials are present. With `EMBEDDING_PROVIDER=auto` (the default), ANNY uses Gemini when configured and otherwise attempts genuine local Ollama embeddings rather than manufacturing placeholder vectors. Install an embedding model locally (for example `ollama pull nomic-embed-text`) and optionally set `OLLAMA_EMBEDDING_MODEL=nomic-embed-text:latest`. The configured model must exist in the local Ollama model list and be identified as an embedding model.
+Set `EMBEDDING_PROVIDER=ollama` to force local-only embeddings even when cloud credentials are present. With `EMBEDDING_PROVIDER=auto` (the default), AKINWUMI uses Gemini when configured and otherwise attempts genuine local Ollama embeddings rather than manufacturing placeholder vectors. Install an embedding model locally (for example `ollama pull nomic-embed-text`) and optionally set `OLLAMA_EMBEDDING_MODEL=nomic-embed-text:latest`. The configured model must exist in the local Ollama model list and be identified as an embedding model.
 
-The adapter uses Ollama's `/api/embed` endpoint and supports the legacy `/api/embeddings` endpoint when the modern route returns HTTP 404. Returned vectors must be non-empty arrays of finite numbers. Missing or invalid provider output fails explicitly; ANNY never substitutes synthetic vectors or silently switches providers.
+The adapter uses Ollama's `/api/embed` endpoint and supports the legacy `/api/embeddings` endpoint when the modern route returns HTTP 404. Returned vectors must be non-empty arrays of finite numbers. Missing or invalid provider output fails explicitly; AKINWUMI never substitutes synthetic vectors or silently switches providers.
 
 If neither a real cloud embedding provider nor a local embedding model is available, semantic indexing and retrieval report an embedding-provider error. Keyword retrieval may still be available through the separately persisted local keyword index.
