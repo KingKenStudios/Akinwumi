@@ -270,7 +270,7 @@ export class ModelRouter {
     const hardware = getAdaptiveHardwareProfile();
     const discovery = ollamaDiscoveryService.getLastDiscovery();
     const modelInfo = new Map(
-      (discovery?.discoveredModels || []).map(model => [model.name, model])
+      (discovery?.discoveredModels || []).map(model => [model.name, model] as const)
     );
     const resourceEligibleModels = filterLocalModelsByBudget(
       availableModels.map(name => {
