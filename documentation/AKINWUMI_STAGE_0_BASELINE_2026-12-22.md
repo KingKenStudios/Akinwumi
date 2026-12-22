@@ -77,8 +77,14 @@ Observed risks requiring tests/fixes:
 6. No verified cross-platform hardware matrix or automated resource-budget tests were found in this baseline inspection.
 7. Model selection must be based on available memory and benchmarked model requirements, not total installed RAM alone. Leave headroom for the OS, application, browser, model context/KV cache and other processes.
 8. A lower-spec laptop must still launch the app and use supported essential local functions; unsupported heavy capabilities must degrade clearly rather than crash, silently call cloud, or claim success.
+9. The separate Python orchestrator path is not currently safe to certify as offline-first: `main.py` calls `UniversalInstaller.install_all()` during bootstrap; the installer may install Ollama via winget/curl/Homebrew, install Python packages via pip, and pull model weights. These actions are network-dependent and can occur without an explicit per-action consent gate.
+10. The Python `AIRouter.route_request()` currently returns the literal `[NEURAL_PROCESSING_MOCKED]` as successful inference. That path must be marked SIMULATED/UNAVAILABLE until it calls a real inference adapter and passes an end-to-end test.
+11. The hardware-aware Python detector/router path and the Node/TypeScript app have not yet been proven to share one active runtime contract. Treat them as separate subsystems until entry points and integration are verified.
 
 ## 6. Immediate Stage 0 actions
+
+- Trace whether the Python orchestrator is a supported product entry point or a legacy/optional subsystem. If retained, make bootstrap non-destructive and consent-driven; never auto-install packages, runtimes or models in OFFLINE_ONLY.
+- Replace the Python router's mocked success response with a real adapter or an explicit unavailable result before advertising it as inference.
 
 - Establish a canonical app root, server root and package-manager authority.
 - Reconcile README paths with the actual tree and root scripts.
@@ -90,4 +96,4 @@ Observed risks requiring tests/fixes:
 
 ## 7. Change control
 
-No application source files were changed by this baseline report. This report is committed only to the planning branch. Main remains unchanged by this planning action. Each implementation change must be small, test-backed, reversible and reviewed before merge.
+No application source files were changed by this baseline report. The planning branch contains documentation only. Main remains unchanged by this planning action. Each implementation change must be small, test-backed, reversible and reviewed before merge.
