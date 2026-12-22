@@ -252,3 +252,74 @@ test('rotating the preview capability secret invalidates previously issued URLs'
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('a stop racing an in-flight refresh cannot be overwritten by stale RUNNING state', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anny-preview-stop-refresh-race-'));
+  const originalDataDir = process.env.ANNY_DATA_DIR;
+  const originalSessionSecret = process.env.SESSION_SECRET;
+  const singleton = projectPersistenceService as any;
+  const originalPool = singleton.pool;
+  const previewId = 'prev_0123456789abcdef01234567';
+  let signalRefreshStarted!: () => void;
+  const refreshStarted = new Promise<void>(resolve => { signalRefreshStarted = resolve; });
+  let releaseRefresh!: () => void;
+  const holdRefresh = new Promise<void>(resolve => { releaseRefresh = resolve; });
+
+  try {
+    process.env.ANNY_DATA_DIR = directory;
+    process.env.SESSION_SECRET = crypto.randomBytes(48).toString('base64url');
+    singleton.pool = null;
+    projectPersistenceService.setPersistencePathForTests(path.join(directory, 'projects.json'));
+    await projectPersistenceService.upsertProject({
+      projectId: 'preview-stop-refresh-race',
+      ownerUserId: 'tenant-a',
+      name: 'Preview race project',
+      files: { '/src/App.tsx': 'export default function App(){ return null; }' }
+    });
+    const updatedAt = new Date(Date.now() - 5000).toISOString();
+    await projectPersistenceService.upsertPreviewSession({
+      previewId,
+      projectId: 'preview-stop-refresh-race',
+      ownerUserId: 'tenant-a',
+      name: 'Preview race project',
+      version: 1,
+      status: 'RUNNING',
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+      entryFile: '/src/App.tsx',
+      startedAt: updatedAt,
+      updatedAt,
+      capabilityExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      capabilityRevokedAt: null
+    });
+
+    const runtime = createPreviewRuntimeForRestoreTest() as any;
+    runtime.bundleStandaloneProjectHtml = async () => {
+      signalRefreshStarted();
+      await holdRefresh;
+      return { html: '<html></html>', entryFile: '/src/App.tsx' };
+    };
+    const refreshPromise = runtime.createOrRefreshPreviewSession({
+      projectId: 'preview-stop-refresh-race',
+      ownerUserId: 'tenant-a'
+    });
+    await refreshStarted;
+    const stopped = await runtime.stopPreviewSession(previewId, 'tenant-a', false);
+    assert.equal(stopped.status, 'STOPPED');
+    assert.ok(stopped.capabilityRevokedAt);
+
+    releaseRefresh();
+    await assert.rejects(() => refreshPromise, /PREVIEW_SESSION_CONCURRENT_MODIFICATION/);
+
+    const final = await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, 'tenant-a');
+    assert.equal(final?.status, 'STOPPED');
+    assert.ok(final?.capabilityRevokedAt);
+  } finally {
+    releaseRefresh?.();
+    singleton.pool = originalPool;
+    if (originalDataDir === undefined) delete process.env.ANNY_DATA_DIR;
+    else process.env.ANNY_DATA_DIR = originalDataDir;
+    if (originalSessionSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = originalSessionSecret;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
