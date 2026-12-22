@@ -105,6 +105,13 @@ export function estimateLocalModelRamGb(model: LocalModelMemoryInfo): number {
   return Number((parameters * multiplier + 1.5).toFixed(2));
 }
 
+export function filterLocalModelsByBudget<T extends LocalModelMemoryInfo>(
+  models: T[],
+  usableRamBudgetGb: number
+): T[] {
+  return models.filter(model => estimateLocalModelRamGb(model) <= usableRamBudgetGb);
+}
+
 export function getAdaptiveHardwareProfile(): AdaptiveHardwareProfile {
   return buildAdaptiveHardwareProfile(readRuntimeHardwareSnapshot());
 }
