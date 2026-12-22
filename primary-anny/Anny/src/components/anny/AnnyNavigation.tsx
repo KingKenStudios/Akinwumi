@@ -38,7 +38,7 @@ export const AnnyNavigation: React.FC<AnnyNavigationProps> = ({
           A
         </div>
         <div className="flex flex-col">
-          <span className="text-sm font-bold tracking-wider animate-aios-shift drop-shadow-[0_0_8px_rgba(0,229,255,0.6)]">AKINWUMI AI</span>
+          <span className="text-sm font-bold tracking-wider animate-aios-shift drop-shadow-[0_0_8px_rgba(0,229,255,0.6)]">AKINWUMI</span>
           <span className="text-[10px] text-cyan-400 font-mono">Enterprise AI OS</span>
         </div>
       </div>
