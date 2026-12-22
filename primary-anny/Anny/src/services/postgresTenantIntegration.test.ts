@@ -49,6 +49,26 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE anny_projects (
+        project_id VARCHAR(128) PRIMARY KEY,
+        owner_user_id VARCHAR(160) NOT NULL,
+        session_id VARCHAR(160),
+        name VARCHAR(160) NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        project_type VARCHAR(64) NOT NULL DEFAULT 'website',
+        category VARCHAR(64) NOT NULL DEFAULT 'Website',
+        model VARCHAR(64) NOT NULL DEFAULT 'Akinwumi Core',
+        status VARCHAR(32) NOT NULL DEFAULT 'Active',
+        version INTEGER NOT NULL DEFAULT 1,
+        build_status VARCHAR(32) NOT NULL DEFAULT 'IDLE',
+        preview_status VARCHAR(32) NOT NULL DEFAULT 'STOPPED',
+        files JSONB NOT NULL DEFAULT '{}'::jsonb,
+        manifest JSONB,
+        build_logs JSONB NOT NULL DEFAULT '[]'::jsonb,
+        last_error TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
       CREATE TABLE anny_preview_sessions (
         preview_id VARCHAR(80) PRIMARY KEY,
         project_id VARCHAR(128) NOT NULL UNIQUE,
@@ -139,6 +159,47 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
       ownerUserId: 'tenant-b', kind: 'architecture', title: 'B private record', payload: { owner: 'b' }
     });
     assert.deepEqual((await platform.listForOwner('studio_records', 'tenant-a')).map((row: any) => row.id), [studioA.id]);
+    const deleteProjectId = 'delete-race-project';
+    await scopedPool.query(
+      'INSERT INTO anny_projects (project_id, owner_user_id, name) VALUES ($1, $2, $3)',
+      [deleteProjectId, 'tenant-a', 'Tenant A project']
+    );
+    let simulateOwnerChange = true;
+    const deleteStore = Object.create(ProjectPersistenceService.prototype) as any;
+    deleteStore.pool = {
+      query: async (sql: string, params: any[] = []) => {
+        if (/DELETE FROM anny_projects/.test(sql) && simulateOwnerChange) {
+          simulateOwnerChange = false;
+          await scopedPool.query(
+            'UPDATE anny_projects SET owner_user_id = $2 WHERE project_id = $1',
+            [params[0], 'tenant-b']
+          );
+        }
+        return scopedPool.query(sql, params);
+      }
+    };
+    deleteStore.pgSchemaReady = true;
+    deleteStore.records = new Map();
+    deleteStore.deletedProjectIds = new Set();
+    deleteStore.previewSessions = new Map();
+    deleteStore.projectWriteLocks = new Map();
+    deleteStore.saveToDisk = () => true;
+
+    assert.equal(await deleteStore.deleteProject(deleteProjectId, 'tenant-a', false), false);
+    const afterRace = await scopedPool.query(
+      'SELECT owner_user_id FROM anny_projects WHERE project_id = $1',
+      [deleteProjectId]
+    );
+    assert.equal(afterRace.rows[0]?.owner_user_id, 'tenant-b');
+    assert.equal(deleteStore.deletedProjectIds.has(deleteProjectId), false);
+
+    assert.equal(await deleteStore.deleteProject(deleteProjectId, 'tenant-b', false), true);
+    const afterOwnerDelete = await scopedPool.query(
+      'SELECT project_id FROM anny_projects WHERE project_id = $1',
+      [deleteProjectId]
+    );
+    assert.equal(afterOwnerDelete.rows.length, 0);
+
     const previewId = 'prev_0123456789abcdef01234567';
     await scopedPool.query(
       `INSERT INTO anny_preview_sessions
