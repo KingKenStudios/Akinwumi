@@ -1,8 +1,8 @@
 {
-  "name": "anny-workspace",
+  "name": "akinwumi-workspace",
   "private": true,
   "version": "3.0.0",
-  "description": "ANNY — Intelligence by Akinwumi Group (AI Studio & Node.js root workspace)",
+  "description": "Akinwumi AI — Intelligence by Akinwumi Group (AI Studio & Node.js root workspace)",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
