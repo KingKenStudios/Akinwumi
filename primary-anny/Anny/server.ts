@@ -422,6 +422,11 @@ async function startServer() {
   }
 
   app.post('/api/anny/source/inspect-url', requireAuth(), async (req: AuthenticatedRequest, res) => {
+    if (isStrictLocalExecutionPolicy(providerRegistryService.getExecutionPolicy())) {
+      return res.status(503).json({
+        error: 'OFFLINE_UNAVAILABLE: External URL inspection is disabled by the strict local execution policy.',
+      });
+    }
     try {
       const { response, finalUrl } = await safePublicFetch(String(req.body?.url || ''), {
         timeoutMs: 15000,
