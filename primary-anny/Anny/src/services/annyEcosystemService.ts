@@ -648,7 +648,7 @@ export class AnnyClient {
   }
 
   public generatePythonSDKCode(): string {
-    return `# ANNY Master Universal Intelligence SDK (Python)
+    return `# Akinwumi Master Intelligence SDK (Python)
 import requests
 
 class AnnyClient:
