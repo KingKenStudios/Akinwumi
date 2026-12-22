@@ -71,4 +71,4 @@ Run from the repository root:
 python -m unittest discover -s primary-anny/Anny/core -p 'test_*.py' -v
 ```
 
-The CI workflow runs this suite on pull requests. Physical-device certification must record OS, CPU, total/available RAM, GPU/VRAM, storage, model hash/tag, quantization, context length, peak memory, latency, and whether the test passed with outbound network access blocked.
+The CI workflow runs this suite on pull requests. CI now runs the adaptive hardware detection tests on Windows, macOS and Linux runners. This verifies OS-level resource detection in hosted environments, but does not replace physical-device certification. Physical-device certification must record OS, CPU, total/available RAM, GPU/VRAM, storage, model hash/tag, quantization, context length, peak memory, latency, and whether the test passed with outbound network access blocked.
