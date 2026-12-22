@@ -74,6 +74,46 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
     platform.inMemoryTables = new Map();
     platform.logAudit = async () => ({});
 
+    const authNow = Date.now();
+    const oldRefreshHash = 'a'.repeat(64);
+    const oldTokenHash = 'b'.repeat(64);
+    const replacementRefreshHash = 'c'.repeat(64);
+    const replacementTokenHash = 'd'.repeat(64);
+    await platform.storeAuthSession({
+      tokenHash: oldTokenHash,
+      refreshTokenHash: oldRefreshHash,
+      userId: 'tenant-a',
+      username: 'tenant-a@example.test',
+      role: 'STANDARD',
+      accessExpiresAt: authNow + 60_000,
+      refreshExpiresAt: authNow + 3_600_000
+    });
+    const rejectedRotation = await platform.rotateAuthSession(oldRefreshHash, {
+      tokenHash: replacementTokenHash,
+      refreshTokenHash: replacementRefreshHash,
+      userId: 'tenant-b',
+      username: 'tenant-b@example.test',
+      role: 'STANDARD',
+      accessExpiresAt: authNow + 60_000,
+      refreshExpiresAt: authNow + 3_600_000
+    });
+    assert.equal(rejectedRotation, false);
+    assert.ok(await platform.findAuthSessionByRefreshHash(oldRefreshHash), 'mismatched rotation must roll back the old credential revocation');
+    assert.equal(await platform.findAuthSessionByRefreshHash(replacementRefreshHash), null);
+
+    const acceptedRotation = await platform.rotateAuthSession(oldRefreshHash, {
+      tokenHash: replacementTokenHash,
+      refreshTokenHash: replacementRefreshHash,
+      userId: 'tenant-a',
+      username: 'tenant-a@example.test',
+      role: 'STANDARD',
+      accessExpiresAt: authNow + 60_000,
+      refreshExpiresAt: authNow + 3_600_000
+    });
+    assert.equal(acceptedRotation, true);
+    assert.equal(await platform.findAuthSessionByRefreshHash(oldRefreshHash), null);
+    assert.equal((await platform.findAuthSessionByRefreshHash(replacementRefreshHash))?.user_id, 'tenant-a');
+
     const memoryA = await platform.insert('memory_items', {
       owner_user_id: 'tenant-a', session_id: 's-a', project_id: 'p-a',
       scope: 'private', type: 'preference', content: 'tenant A only',
