@@ -2639,7 +2639,7 @@ async function startServer() {
       mode: 'DEFENSIVE_STATIC_AND_AUDIT',
       liveHostFirewallHooked: false,
       activeSessionsCount: authSecurityPlatform.getActiveSessionCount(),
-      recentAuditEvents: auditService.getRecentLocalLogs(25).reverse(),
+      recentAuditEvents: auditService.getRecentLocalLogsForUser(req.authUser!.uid, 25).reverse(),
       hostSummary: {
         cpuCount,
         ramUsedMB: Math.round((totalMem - freeMem) / 1024 / 1024),
