@@ -1,4 +1,4 @@
-// Simple Service Worker for Anny
+// Simple Service Worker for Akinwumi
 const CACHE_NAME = 'anny-core-v2';
 const ASSETS_TO_CACHE = [
   '/',
