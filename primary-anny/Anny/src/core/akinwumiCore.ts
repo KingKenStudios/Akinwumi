@@ -1,5 +1,5 @@
 /**
- * ANNY ENTERPRISE ARCHITECTURE - AKINWUMI CORE
+ * AKINWUMI ENTERPRISE ARCHITECTURE - AKINWUMI CORE
  * Sovereign Offline Intelligence Layer
  * Manages local hardware capability detection, Ollama/GGUF/ONNX model discovery,
  * dynamic model loading/unloading, context window bounds, local embeddings,
