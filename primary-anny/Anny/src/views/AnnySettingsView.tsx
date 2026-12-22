@@ -163,7 +163,7 @@ export const AnnySettingsView: React.FC<AnnySettingsViewProps> = ({
 
       const backupPayload = {
         exportedAt: new Date().toISOString(),
-        app: 'ANNY',
+        app: 'AKINWUMI',
         settings: { defaultModel, temperature, maxTokens, systemPrompt },
         workspaceStorage: collectByPrefix('anny_'),
       };
@@ -197,12 +197,12 @@ export const AnnySettingsView: React.FC<AnnySettingsViewProps> = ({
           <div className="flex items-center gap-3 mb-2">
             <MobileLogoMenu onToggleMobileMenu={onToggleMobileMenu} />
             <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold uppercase tracking-wider">
-              Anny Application
+              Akinwumi Application
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white mt-1 flex items-center gap-2.5">
             <Settings className="w-7 h-7 text-cyan-400" />
-            Anny Settings
+            Akinwumi Settings
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             Configure application defaults, voice preferences, server AI provider readiness, and local workspace backups.
@@ -228,7 +228,7 @@ export const AnnySettingsView: React.FC<AnnySettingsViewProps> = ({
       </div>
 
       <div className="space-y-8 max-w-4xl">
-        {/* ANNY Voice */}
+        {/* Akinwumi Voice */}
         <VoiceSettingsSection />
 
         {/* Section 1: AI Model & Intelligence Defaults */}
@@ -249,7 +249,7 @@ export const AnnySettingsView: React.FC<AnnySettingsViewProps> = ({
                 <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Default Routed)</option>
                 <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Complex Reasoning)</option>
                 <option value="ollama-local">Ollama Local GGUF (Offline Core)</option>
-                <option value="auto-router">ANNY Adaptive Model Router</option>
+                <option value="auto-router">Akinwumi Adaptive Model Router</option>
               </select>
             </div>
 
@@ -387,7 +387,7 @@ export const AnnySettingsView: React.FC<AnnySettingsViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
             <div>
-              <h4 className="text-xs font-bold text-white">Export All Anny Workspace Data</h4>
+              <h4 className="text-xs font-bold text-white">Export All Akinwumi Workspace Data</h4>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Download chat session history, saved prompts, memory rules, and workspace settings as a portable JSON file.
               </p>
