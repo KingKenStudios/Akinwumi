@@ -42,7 +42,7 @@ test('project upsert rejects a different tenant and preserves the original owner
       /FORBIDDEN_PROJECT_OWNERSHIP/
     );
 
-    const saved = await fixture.service.getProjectById('shared-project');
+    const saved = await fixture.service.getProjectByIdForOwner('shared-project', 'tenant-a');
     assert.equal(saved?.ownerUserId, 'tenant-a');
     assert.equal(saved?.name, 'Tenant A project');
     assert.match(saved?.files['/src/App.tsx'] || '', /function A/);
@@ -76,7 +76,7 @@ test('concurrent first writes for the same project ID cannot claim it for two te
     assert.equal(rejected.length, 1);
     assert.match(String((rejected[0] as PromiseRejectedResult).reason?.message), /FORBIDDEN_PROJECT_OWNERSHIP/);
 
-    const saved = await fixture.service.getProjectById('race-project');
+    const saved = await fixture.service.getProjectByIdForAdmin('race-project', true);
     assert.ok(['tenant-a', 'tenant-b'].includes(saved?.ownerUserId || ''));
     const disk = JSON.parse(fs.readFileSync(path.join(fixture.directory, 'projects.json'), 'utf8'));
     assert.equal(disk.projects.length, 1);
@@ -262,7 +262,7 @@ test('PostgreSQL project reads refresh stale cache and authoritative misses do n
     service.records.set('fresh-project', { ...created, name: 'stale cached name' });
     pool.rows.get('fresh-project').name = 'latest database name';
 
-    const fresh = await fixture.service.getProjectById('fresh-project');
+    const fresh = await fixture.service.getProjectByIdForOwner('fresh-project', 'tenant-a');
     assert.equal(fresh?.name, 'latest database name');
 
     service.records.set('deleted-project', {
@@ -271,7 +271,7 @@ test('PostgreSQL project reads refresh stale cache and authoritative misses do n
       project_id: 'deleted-project',
       id: 'deleted-project'
     });
-    const missing = await fixture.service.getProjectById('deleted-project');
+    const missing = await fixture.service.getProjectByIdForOwner('deleted-project', 'tenant-a');
     assert.equal(missing, null);
     assert.equal(service.records.has('deleted-project'), false);
     assert.equal(service.deletedProjectIds.has('deleted-project'), true);
@@ -285,7 +285,7 @@ test('PostgreSQL project reads refresh stale cache and authoritative misses do n
     restored.pgSchemaReady = false;
     restored.projectWriteLocks = new Map();
     restored.loadFromDisk();
-    assert.equal(await restored.getProjectById('deleted-project'), null);
+    assert.equal(await restored.getProjectByIdForOwner('deleted-project', 'tenant-a'), null);
   } finally {
     fixture.cleanup();
   }
@@ -328,7 +328,7 @@ test('project deletion tombstones survive restart and prevent stale JSON resurre
       name: 'Project to delete'
     });
     assert.equal(await fixture.service.deleteProject('deleted-durable-project', 'tenant-a', false), true);
-    assert.equal(await fixture.service.getProjectById('deleted-durable-project'), null);
+    assert.equal(await fixture.service.getProjectByIdForOwner('deleted-durable-project', 'tenant-a'), null);
 
     const disk = JSON.parse(fs.readFileSync(path.join(fixture.directory, 'projects.json'), 'utf8'));
     assert.deepEqual(disk.deletedProjectIds, ['deleted-durable-project']);
@@ -344,7 +344,7 @@ test('project deletion tombstones survive restart and prevent stale JSON resurre
     restored.projectWriteLocks = new Map();
     restored.loadFromDisk();
 
-    assert.equal(await restored.getProjectById('deleted-durable-project'), null);
+    assert.equal(await restored.getProjectByIdForOwner('deleted-durable-project', 'tenant-a'), null);
     assert.deepEqual(await restored.listProjects('tenant-a', false), []);
 
     const recreated = await restored.upsertProject({
@@ -354,6 +354,29 @@ test('project deletion tombstones survive restart and prevent stale JSON resurre
     });
     assert.equal(recreated.ownerUserId, 'tenant-b');
     assert.equal(restored.deletedProjectIds.has('deleted-durable-project'), false);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+
+test('owner-scoped project reads do not reveal another tenant project', async () => {
+  const fixture = createIsolatedService();
+  try {
+    await fixture.service.upsertProject({
+      projectId: 'private-read-project',
+      ownerUserId: 'tenant-a',
+      name: 'Tenant A private project',
+      files: { '/private.txt': 'tenant-a-only' }
+    });
+    assert.equal(await fixture.service.getProjectByIdForOwner('private-read-project', 'tenant-b'), null);
+    assert.equal((await fixture.service.getProjectByIdForOwner('private-read-project', 'tenant-a'))?.name,
+      'Tenant A private project');
+    await assert.rejects(
+      () => fixture.service.getProjectByIdForAdmin('private-read-project', false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+    assert.equal((await fixture.service.getProjectByIdForAdmin('private-read-project', true))?.ownerUserId, 'tenant-a');
   } finally {
     fixture.cleanup();
   }
