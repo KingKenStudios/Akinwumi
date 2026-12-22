@@ -91,7 +91,7 @@ class AIRouter:
         installed_model = next(
             (
                 name for name in installed
-                if name == model or name.split(":")[0] == model.split(":")[0]
+                if name == model or (":" not in model and name == model + ":latest")
             ),
             None,
         )
