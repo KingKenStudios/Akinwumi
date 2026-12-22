@@ -362,7 +362,9 @@ export class AIProviderPlatform {
     const modelRamEstimate = localExecution
       ? (modelForBudget
           ? estimateLocalModelRamGb(modelForBudget)
-          : estimateLocalModelRamGb({ name: requestedModel || 'unknown-local-model' }))
+          : requestedModel
+            ? estimateLocalModelRamGb({ name: requestedModel })
+            : Math.max(8, hardware.usableRamBudgetGb))
       : 1;
     const memorySlots = Math.max(1, Math.floor(Math.max(1, hardware.usableRamBudgetGb) / modelRamEstimate));
     const concurrencyLimit = Math.max(1, Math.min(hardware.maxParallelTasks, memorySlots));
