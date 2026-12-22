@@ -125,8 +125,10 @@ Preview-session metadata lookups now have explicit owner-scoped and admin-gated 
 
 This review records risks and a safe remediation sequence. It does not change database semantics or existing user data. The development PR remains unmerged; production/main is not modified.
 
-### Preview capability lifetime — follow-up hardening required
+### Preview capability lifetime — bounded expiry and persisted revocation implemented; verification pending
 
-The preview capability is an HMAC-SHA256 token derived from a server-held secret and the preview/session identity plus its persisted `updatedAt` value. Serving validates the supplied token using a timing-safe comparison, and stopped sessions are rejected. This provides integrity and stop-state enforcement, but the current token has no independent expiry timestamp or explicit revocation record. If a capability URL is copied or exposed while its session remains active, it can remain usable until the session's signed identity changes or the session is stopped.
+Preview capability URLs now have a 24-hour lifetime. The persisted preview-session record stores `capability_expires_at` and `capability_revoked_at`; serving checks the token with a timing-safe comparison, rejects revoked/stopped sessions, and rejects missing, malformed, or elapsed expiry timestamps. Stopping a session records revocation. Creating or refreshing a session issues a new expiry and clears the prior revocation marker; the token identity also changes with the session update timestamp, invalidating the prior URL.
 
-Before treating preview capability lifecycle as complete, add a bounded lifetime and explicit revocation semantics, persist the expiry/revocation state, and test expiry, stop/revoke, restart, secret rotation, and concurrent status changes. Do not silently invalidate existing capabilities without a documented migration/compatibility plan.
+PostgreSQL schema initialization adds the lifecycle columns to existing installations. Existing active rows receive an expiry of `updated_at + 24 hours`; existing stopped rows are migrated as revoked. Disk-backed legacy sessions receive the same expiry derivation when loaded, with stopped sessions treated as revoked. Consequently, old links are not granted a fresh 24-hour window by migration: if their original update time is older than 24 hours, they expire immediately after upgrade. Users can create/refresh a preview to obtain a new capability URL.
+
+Regression tests cover expiry rejection, revoked/stopped rejection, restart persistence, and the existing live PostgreSQL suite now includes the lifecycle columns. Still verify the exact latest CI head and add dedicated tests for concurrent stop/refresh races and secret rotation before calling the full lifecycle audit complete.
