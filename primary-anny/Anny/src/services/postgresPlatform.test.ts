@@ -75,6 +75,20 @@ describe('PostgreSQL tenant-scoped repository operations', () => {
     await assert.rejects(() => platform.query('studio_records'), /POSTGRES_OWNER_SCOPE_REQUIRED/);
   });
 
+  test('generic updates reject private records even in volatile in-memory mode', async () => {
+    const platform = Object.create(PostgresPlatform.prototype) as any;
+    const row = { id: 'memory-1', owner_user_id: 'tenant-a', content: 'original' };
+    platform.pool = null;
+    platform.inMemoryTables = new Map([
+      ['memory_items', new Map([['memory-1', row]])]
+    ]);
+    await assert.rejects(
+      () => platform.update('memory_items', 'memory-1', { content: 'tampered' } as any),
+      /POSTGRES_OWNER_SCOPE_REQUIRED/
+    );
+    assert.equal(platform.inMemoryTables.get('memory_items').get('memory-1').content, 'original');
+  });
+
   test('memory insert uses collision-resistant IDs and create-only SQL', async () => {
     const { platform, calls } = createScopedPlatform();
     const record = await platform.insert('memory_items', {
