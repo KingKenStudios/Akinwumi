@@ -5,6 +5,7 @@
  */
 
 import { createRequire } from 'module';
+import { randomUUID } from 'node:crypto';
 import { envConfigService } from './envConfigService';
 import { registerServerPostgresPlatform } from './postgresBridge';
 
@@ -152,6 +153,7 @@ export class PostgresPlatform {
           created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         );
+        ALTER TABLE memory_items ALTER COLUMN owner_user_id DROP DEFAULT;
         CREATE INDEX IF NOT EXISTS idx_memory_owner_scope ON memory_items(owner_user_id, scope);
         CREATE INDEX IF NOT EXISTS idx_memory_project ON memory_items(project_id);
         CREATE INDEX IF NOT EXISTS idx_memory_topic ON memory_items(topic);
@@ -376,7 +378,7 @@ export class PostgresPlatform {
   // Generic Repository Queries with Postgres Pool or In-Memory fallback
   public async insert<T extends DatabaseRecord>(tableName: string, record: Omit<T, 'id' | 'createdAt' | 'updatedAt'>): Promise<T> {
     const now = new Date().toISOString();
-    const id = `${tableName}_${Math.random().toString(36).substring(2, 10)}`;
+    const id = `${tableName}_${randomUUID()}`;
     const fullRecord = {
       ...record,
       id,
@@ -384,16 +386,26 @@ export class PostgresPlatform {
       updatedAt: now
     } as unknown as T;
 
+    if (tableName === 'studio_records') {
+      const owner = String((record as any).ownerUserId || '').trim();
+      if (!owner || owner === 'anonymous') throw new Error('POSTGRES_OWNER_REQUIRED: studio records require an authenticated owner.');
+    } else if (tableName === 'memory_items') {
+      const owner = String((record as any).owner_user_id || '').trim();
+      const scope = String((record as any).scope || 'private');
+      if (!owner || owner === 'anonymous' || (scope === 'private' && owner === 'global')) {
+        throw new Error('POSTGRES_OWNER_REQUIRED: memory records require an explicit owner; anonymous ownership is not allowed.');
+      }
+    }
+
     if (this.pool) {
       if (tableName === 'studio_records') {
         try {
           await this.pool.query(
             `INSERT INTO studio_records (id, owner_user_id, kind, title, payload, updated_at)
-             VALUES ($1,$2,$3,$4,$5::jsonb,NOW())
-             ON CONFLICT (id) DO UPDATE SET kind=$3, title=$4, payload=$5::jsonb, updated_at=NOW()`,
+             VALUES ($1,$2,$3,$4,$5::jsonb,NOW())`,
             [
               id,
-              String((record as any).ownerUserId || 'anonymous'),
+              String((record as any).ownerUserId),
               String((record as any).kind || 'architecture'),
               String((record as any).title || 'Untitled Record'),
               JSON.stringify((record as any).payload || {})
@@ -406,9 +418,8 @@ export class PostgresPlatform {
         try {
           await this.pool.query(
             `INSERT INTO memory_items (id, owner_user_id, session_id, project_id, scope, type, content, topic, importance, source, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
-             ON CONFLICT (id) DO UPDATE SET content=$7, topic=$8, importance=$9, source=$10, updated_at=NOW()`,
-            [id, (record as any).owner_user_id || 'anonymous', (record as any).session_id || 'default', (record as any).project_id || 'default', (record as any).scope || 'private', (record as any).type || 'general', String((record as any).content || ''), (record as any).topic || null, Number((record as any).importance ?? 0.5), (record as any).source || 'system']
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())`,
+            [id, (record as any).owner_user_id, (record as any).session_id || 'default', (record as any).project_id || 'default', (record as any).scope || 'private', (record as any).type || 'general', String((record as any).content || ''), (record as any).topic || null, Number((record as any).importance ?? 0.5), (record as any).source || 'system']
           );
         } catch (err: any) {
           throw new Error(`POSTGRES_WRITE_FAILED: memory_items insert was not persisted: ${err.message}`);
@@ -437,6 +448,9 @@ export class PostgresPlatform {
   }
 
   public async findById<T extends DatabaseRecord>(tableName: string, id: string): Promise<T | null> {
+    if (tableName === 'studio_records' || tableName === 'memory_items') {
+      throw new Error('POSTGRES_OWNER_SCOPE_REQUIRED: use findByIdForOwner for private records.');
+    }
     if (this.pool) {
       if (tableName === 'studio_records') {
         try {
@@ -475,7 +489,122 @@ export class PostgresPlatform {
     return table.get(id) as T;
   }
 
+  private requireOwnerId(ownerUserId: string): string {
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') {
+      throw new Error('POSTGRES_OWNER_REQUIRED: a verified owner ID is required.');
+    }
+    return owner;
+  }
+
+  private mapOwnedRow(tableName: string, row: any): any {
+    if (tableName === 'studio_records') {
+      return {
+        id: row.id, ownerUserId: row.owner_user_id, kind: row.kind, title: row.title,
+        payload: row.payload, createdAt: row.created_at, updatedAt: row.updated_at
+      };
+    }
+    return {
+      id: row.id, owner_user_id: row.owner_user_id, session_id: row.session_id,
+      project_id: row.project_id, scope: row.scope, type: row.type, content: row.content,
+      topic: row.topic, importance: row.importance, source: row.source,
+      created_at: row.created_at, updated_at: row.updated_at,
+      createdAt: row.created_at, updatedAt: row.updated_at
+    };
+  }
+
+  /** Tenant-enforced lookup. The owner predicate is always evaluated in SQL when durable. */
+  public async findByIdForOwner<T extends DatabaseRecord>(
+    tableName: string, id: string, ownerUserId: string, scope?: 'private' | 'global'
+  ): Promise<T | null> {
+    const owner = this.requireOwnerId(ownerUserId);
+    if (tableName !== 'studio_records' && tableName !== 'memory_items') {
+      throw new Error(`POSTGRES_TABLE_NOT_IMPLEMENTED: owner-scoped reads for '${tableName}' are not implemented.`);
+    }
+    if (this.pool) {
+      const sql = tableName === 'studio_records'
+        ? 'SELECT * FROM studio_records WHERE id = $1 AND owner_user_id = $2 LIMIT 1'
+        : 'SELECT * FROM memory_items WHERE id = $1 AND owner_user_id = $2 AND ($3::text IS NULL OR scope = $3) LIMIT 1';
+      const params = tableName === 'studio_records' ? [id, owner] : [id, owner, scope || null];
+      try {
+        const result = await this.pool.query(sql, params);
+        return result.rows[0] ? this.mapOwnedRow(tableName, result.rows[0]) as T : null;
+      } catch (error: any) {
+        throw new Error(`POSTGRES_READ_FAILED: owner-scoped lookup failed: ${error?.message || error}`);
+      }
+    }
+    if (requiresDurablePersistence()) {
+      throw new Error('POSTGRES_NOT_CONFIGURED: durable owner-scoped reads are required.');
+    }
+    const row = this.inMemoryTables.get(tableName)?.get(id) as any;
+    if (!row) return null;
+    const rowOwner = tableName === 'studio_records' ? row.ownerUserId : row.owner_user_id;
+    if (rowOwner !== owner || (tableName === 'memory_items' && scope && row.scope !== scope)) return null;
+    return row as T;
+  }
+
+  /** Tenant-enforced listing; limits are applied in SQL before rows enter application memory. */
+  public async listForOwner<T extends DatabaseRecord>(
+    tableName: string,
+    ownerUserId: string,
+    options: { scope?: 'private' | 'global'; limit?: number } = {}
+  ): Promise<T[]> {
+    const owner = this.requireOwnerId(ownerUserId);
+    if (tableName !== 'studio_records' && tableName !== 'memory_items') {
+      throw new Error(`POSTGRES_TABLE_NOT_IMPLEMENTED: owner-scoped lists for '${tableName}' are not implemented.`);
+    }
+    const limit = Number.isFinite(options.limit) ? Math.max(1, Math.min(200, Math.floor(options.limit!))) : 100;
+    if (this.pool) {
+      const sql = tableName === 'studio_records'
+        ? 'SELECT * FROM studio_records WHERE owner_user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2'
+        : 'SELECT * FROM memory_items WHERE owner_user_id = $1 AND ($2::text IS NULL OR scope = $2) ORDER BY created_at DESC, id DESC LIMIT $3';
+      const params = tableName === 'studio_records' ? [owner, limit] : [owner, options.scope || null, limit];
+      try {
+        const result = await this.pool.query(sql, params);
+        return result.rows.map((row: any) => this.mapOwnedRow(tableName, row)) as T[];
+      } catch (error: any) {
+        throw new Error(`POSTGRES_READ_FAILED: owner-scoped list failed: ${error?.message || error}`);
+      }
+    }
+    if (requiresDurablePersistence()) {
+      throw new Error('POSTGRES_NOT_CONFIGURED: durable owner-scoped lists are required.');
+    }
+    return Array.from(this.inMemoryTables.get(tableName)?.values() || [])
+      .filter((row: any) => (tableName === 'studio_records' ? row.ownerUserId : row.owner_user_id) === owner)
+      .filter((row: any) => tableName !== 'memory_items' || !options.scope || row.scope === options.scope)
+      .sort((a: any, b: any) => String(b.createdAt || b.created_at || '').localeCompare(String(a.createdAt || a.created_at || '')))
+      .slice(0, limit) as T[];
+  }
+
+  /** Delete only when both record ID and owner match. */
+  public async deleteForOwner(tableName: string, id: string, ownerUserId: string, scope?: 'private' | 'global'): Promise<boolean> {
+    const owner = this.requireOwnerId(ownerUserId);
+    if (tableName !== 'studio_records' && tableName !== 'memory_items') {
+      throw new Error(`POSTGRES_TABLE_NOT_IMPLEMENTED: owner-scoped deletes for '${tableName}' are not implemented.`);
+    }
+    if (this.pool) {
+      const sql = tableName === 'studio_records'
+        ? 'DELETE FROM studio_records WHERE id = $1 AND owner_user_id = $2'
+        : 'DELETE FROM memory_items WHERE id = $1 AND owner_user_id = $2 AND ($3::text IS NULL OR scope = $3)';
+      const params = tableName === 'studio_records' ? [id, owner] : [id, owner, scope || null];
+      const result = await this.pool.query(sql, params);
+      return Number(result.rowCount || 0) === 1;
+    }
+    if (requiresDurablePersistence()) {
+      throw new Error('POSTGRES_NOT_CONFIGURED: durable owner-scoped deletes are required.');
+    }
+    const table = this.inMemoryTables.get(tableName);
+    const row = table?.get(id) as any;
+    if (!row) return false;
+    const rowOwner = tableName === 'studio_records' ? row.ownerUserId : row.owner_user_id;
+    if (rowOwner !== owner || (tableName === 'memory_items' && scope && row.scope !== scope)) return false;
+    return table!.delete(id);
+  }
+
   public async query<T extends DatabaseRecord>(tableName: string, filterFn?: (item: T) => boolean): Promise<T[]> {
+    if (tableName === 'studio_records' || tableName === 'memory_items') {
+      throw new Error('POSTGRES_OWNER_SCOPE_REQUIRED: use listForOwner for private records.');
+    }
     if (this.pool) {
       if (tableName === 'studio_records') {
         try {
@@ -540,6 +669,9 @@ export class PostgresPlatform {
   }
 
   public async delete(tableName: string, id: string): Promise<boolean> {
+    if (tableName === 'studio_records' || tableName === 'memory_items') {
+      throw new Error('POSTGRES_OWNER_SCOPE_REQUIRED: use deleteForOwner for private records.');
+    }
     if (this.pool || requiresDurablePersistence()) {
       throw new Error(`POSTGRES_DELETE_NOT_IMPLEMENTED: durable deletes for '${tableName}' are not implemented; refusing an in-memory mutation.`);
     }
