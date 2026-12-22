@@ -60,7 +60,9 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
         entry_file VARCHAR(260) NOT NULL,
         last_error TEXT,
         started_at TIMESTAMPTZ NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL
+        updated_at TIMESTAMPTZ NOT NULL,
+        capability_expires_at TIMESTAMPTZ NOT NULL,
+        capability_revoked_at TIMESTAMPTZ
       );
       CREATE TABLE transaction_probe (
         id VARCHAR(80) PRIMARY KEY
