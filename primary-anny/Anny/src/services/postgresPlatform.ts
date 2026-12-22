@@ -720,7 +720,7 @@ export class PostgresPlatform {
   // Audit Logging
   public async logAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): Promise<AuditLogEntry> {
     const fullEntry: AuditLogEntry = {
-      id: `audit_${Math.random().toString(36).substring(2, 10)}`,
+      id: `audit_${randomUUID()}`,
       timestamp: new Date().toISOString(),
       ...entry
     };
