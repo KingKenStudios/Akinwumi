@@ -193,3 +193,59 @@ test('audit records use collision-resistant UUID identifiers', async () => {
   assert.match(first.id, /^audit_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.notEqual(first.id, second.id);
 });
+
+describe('PostgreSQL refresh-session identity binding', () => {
+  function createRotationPlatform() {
+    const statements: Array<{ sql: string; params: unknown[] }> = [];
+    let released = false;
+    const client = {
+      query: async (sql: string, params: unknown[] = []) => {
+        statements.push({ sql: String(sql), params });
+        if (/UPDATE auth_sessions/i.test(String(sql))) {
+          return {
+            rowCount: 1,
+            rows: [{ user_id: 'tenant-a', username: 'a@example.test', role: 'STANDARD' }]
+          };
+        }
+        return { rowCount: 1, rows: [] };
+      },
+      release: () => { released = true; }
+    };
+    const platform = Object.create(PostgresPlatform.prototype) as any;
+    platform.pool = { connect: async () => client };
+    platform.authSessionSchemaPromise = Promise.resolve();
+    return { platform: platform as PostgresPlatform, statements, wasReleased: () => released };
+  }
+
+  const replacement = {
+    tokenHash: 'a'.repeat(64),
+    refreshTokenHash: 'b'.repeat(64),
+    userId: 'tenant-a',
+    username: 'a@example.test',
+    role: 'STANDARD',
+    accessExpiresAt: Date.now() + 60_000,
+    refreshExpiresAt: Date.now() + 3_600_000
+  };
+
+  test('rejects a replacement whose identity differs from the consumed refresh session', async () => {
+    const fixture = createRotationPlatform();
+    const result = await fixture.platform.rotateAuthSession('c'.repeat(64), {
+      ...replacement,
+      userId: 'tenant-b'
+    });
+    assert.equal(result, false);
+    assert.match(fixture.statements[1].sql, /RETURNING user_id, username, role/);
+    assert.equal(fixture.statements.some(entry => /INSERT INTO auth_sessions/i.test(entry.sql)), false);
+    assert.equal(fixture.statements.at(-1)?.sql, 'ROLLBACK');
+    assert.equal(fixture.wasReleased(), true);
+  });
+
+  test('commits a replacement only when user, username, and role match', async () => {
+    const fixture = createRotationPlatform();
+    const result = await fixture.platform.rotateAuthSession('c'.repeat(64), replacement);
+    assert.equal(result, true);
+    assert.equal(fixture.statements.some(entry => /INSERT INTO auth_sessions/i.test(entry.sql)), true);
+    assert.equal(fixture.statements.at(-1)?.sql, 'COMMIT');
+    assert.equal(fixture.wasReleased(), true);
+  });
+});
