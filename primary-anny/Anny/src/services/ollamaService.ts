@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { envConfigService } from './envConfigService';
+import { estimateLocalModelRamGb, filterLocalModelsByBudget, getAdaptiveHardwareProfile } from './adaptiveHardwareProfile';
 
 export interface OllamaModelInfo {
   name: string;
@@ -96,11 +97,15 @@ export class OllamaDiscoveryService {
             }));
 
           const chatModels = discoveredModels.filter(model => isOllamaChatModel(model.name));
+          const hardware = getAdaptiveHardwareProfile();
+          const eligibleChatModels = filterLocalModelsByBudget(chatModels, hardware.usableRamBudgetGb)
+            .sort((a, b) => estimateLocalModelRamGb(a) - estimateLocalModelRamGb(b));
           let inferencePassed = false;
-          // Test a chat-capable model, never an embedding/reranking-only model.
-          if (chatModels.length > 0) {
+          // Probe the smallest installed model that fits current safe RAM; never
+          // risk OOM by blindly testing the first (possibly largest) model tag.
+          if (eligibleChatModels.length > 0) {
             try {
-              const testModel = chatModels[0].name;
+              const testModel = eligibleChatModels[0].name;
               const chatRes = await axios.post(`${endpoint}/api/chat`, {
                 model: testModel,
                 messages: [{ role: 'user', content: 'Return the number 42.' }],
@@ -127,7 +132,9 @@ export class OllamaDiscoveryService {
                   ? 'Ollama is reachable, but no local models are installed.'
                   : chatModels.length === 0
                     ? 'Ollama is reachable, but only embedding/reranking or non-chat models are installed.'
-                    : 'Ollama endpoint is reachable, but the installed chat model did not complete the inference probe.' }
+                    : eligibleChatModels.length === 0
+                      ? `Ollama is reachable, but no installed chat model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`
+                      : 'Ollama endpoint is reachable, but the smallest eligible local chat model did not complete the inference probe.' }
               : {})
           };
           this.lastDiscoveryAt = Date.now();
