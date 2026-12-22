@@ -28,7 +28,7 @@ export const AnnyTopBar: React.FC<AnnyTopBarProps> = ({
     switch (activeView) {
       case 'chat': return 'AI Workspace & Neural Chat';
       case 'my_apps': return 'My Applications & Projects';
-      case 'ecosystem': return 'Anny Ecosystem & API Gateway';
+      case 'ecosystem': return 'Akinwumi Ecosystem & API Gateway';
       case 'neural_lab': return 'Neural Lab 3D Asset Generator';
       case 'super_app_studio': return 'Super App Studio Builder';
       case 'cybersecurity': return 'Cyber Security Command Center';
@@ -36,7 +36,7 @@ export const AnnyTopBar: React.FC<AnnyTopBarProps> = ({
       case 'hardware_simulator': return 'ROS 2 Mechatronics Simulator';
       case 'subscription': return 'Neural Matrix Access & Billing';
       case 'settings': return 'System Settings & Profile';
-      default: return 'Anny Universal Operating System';
+      default: return 'Akinwumi AIOS';
     }
   };
 
@@ -71,7 +71,7 @@ export const AnnyTopBar: React.FC<AnnyTopBarProps> = ({
               if (setIsAutoSpeak) setIsAutoSpeak(nextVal);
               safeStorage.setItem('anny_auto_speak', nextVal.toString());
               if (nextVal) {
-                void annyVoiceService.speakConversation("ANNY auto speak active.");
+                void annyVoiceService.speakConversation("Akinwumi auto speak active.");
               } else {
                 annyVoiceService.stop();
               }
@@ -81,7 +81,7 @@ export const AnnyTopBar: React.FC<AnnyTopBarProps> = ({
                 ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 shadow-md shadow-purple-500/20 font-bold'
                 : 'text-slate-400 hover:text-white border-white/10 bg-[#0e1322]'
             }`}
-            title={isAutoSpeak ? "ANNY Auto-Speak: ENABLED (Click to Mute)" : "ANNY Auto-Speak: DISABLED (Click to Enable Auto-Talk)"}
+            title={isAutoSpeak ? "Akinwumi Auto-Speak: ENABLED (Click to Mute)" : "ANNY Auto-Speak: DISABLED (Click to Enable Auto-Talk)"}
           >
             {isAutoSpeak ? (
               <>
@@ -110,7 +110,7 @@ export const AnnyTopBar: React.FC<AnnyTopBarProps> = ({
             <div className="absolute top-full mt-2 right-0 w-48 bg-[#090d1a] border border-white/15 rounded-xl p-1.5 shadow-2xl z-50">
               <div className="px-3 py-2 border-b border-white/10 mb-1">
                 <div className="text-xs font-bold text-white truncate">{user?.displayName || 'Neural Operator'}</div>
-                <div className="text-[10px] text-slate-400 font-mono truncate">{user?.email || 'operator@anny.ai'}</div>
+                <div className="text-[10px] text-slate-400 font-mono truncate">{user?.email || 'operator@akinwumi.ai'}</div>
               </div>
 
               {onOpenSettings && (
