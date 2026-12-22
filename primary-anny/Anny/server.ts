@@ -5227,11 +5227,13 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
         ? req.query.kind
         : null;
 
-      const records = await postgresPlatform.query<any>('studio_records', (r: any) =>
-        (isAdmin || r.ownerUserId === uid) && (!kindFilter || r.kind === kindFilter)
-      );
-      records.sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      res.json({ success: true, records });
+      const records = isAdmin
+        ? await postgresPlatform.listAllForAdmin<any>('studio_records', true, 200)
+        : await postgresPlatform.listForOwner<any>('studio_records', uid, { limit: 200 });
+      const filteredRecords = kindFilter
+        ? records.filter((record: any) => record.kind === kindFilter)
+        : records;
+      res.json({ success: true, records: filteredRecords });
     } catch (err: any) {
       const msg = String(err?.message || 'Unable to load studio records');
       res.status(msg.includes('POSTGRES_NOT_CONFIGURED') ? 503 : 500).json({ success: false, error: msg });
