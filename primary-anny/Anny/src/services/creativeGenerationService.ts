@@ -676,6 +676,11 @@ class CreativeGenerationService {
       (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
     if (strictLocal) req = { ...req, providerPreference: 'local-vector-svg' };
 
+    // Custom adapters are test hooks and are not trusted as offline-capable in production.
+    const customImageAdapter = strictLocal && process.env.NODE_ENV !== 'test'
+      ? null
+      : customImageAdapter;
+
     const artifactId = `art_img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
 
@@ -797,8 +802,8 @@ class CreativeGenerationService {
       if (req.providerPreference !== 'local-vector-svg') {
         try {
           let rasterResult: { bytes: Uint8Array; mimeType: string; model: string; provider: string } | null = null;
-          if (this.customImageAdapter) {
-            rasterResult = await this.customImageAdapter({
+          if (customImageAdapter) {
+            rasterResult = await customImageAdapter({
               prompt: enhanced.enhancedPrompt,
               aspectRatio: '1:1',
               optionIndex: 0,
@@ -833,7 +838,7 @@ class CreativeGenerationService {
               declaredMimeType: rasterResult.mimeType,
             });
             if (rasterQuality.valid) {
-              if (req.enableVisionQa !== false && !this.customImageAdapter) {
+              if (req.enableVisionQa !== false && !customImageAdapter) {
                 const semantic = await this.runSemanticLogoVisionCheck(
                   rasterResult.bytes,
                   rasterQuality.mimeType,
@@ -981,9 +986,9 @@ class CreativeGenerationService {
         ? `${enhanced.enhancedPrompt}\n\n${directive}`
         : enhanced.enhancedPrompt;
 
-      if (this.customImageAdapter) {
+      if (customImageAdapter) {
         try {
-          return await this.customImageAdapter({
+          return await customImageAdapter({
             prompt: optionPrompt,
             aspectRatio: effectiveAspect || '1:1',
             optionIndex: optionIdx,
@@ -1128,7 +1133,7 @@ class CreativeGenerationService {
     }
 
     if (collectedOptions.length === 0 || !primaryQuality) {
-      const noProviderConfigured = !this.customImageAdapter && !getGeminiApiKey() && !getOpenAiApiKey() && !getValidatedLocalSdUrl();
+      const noProviderConfigured = !customImageAdapter && !getGeminiApiKey() && !getOpenAiApiKey() && !getValidatedLocalSdUrl();
       const uniqueAttempts = Array.from(new Set(attempts));
       const errorMsg = noProviderConfigured
         ? `No raster image generation provider is currently configured for ${classification.category.replace(/_/g, ' ').toLowerCase()} generation.`
