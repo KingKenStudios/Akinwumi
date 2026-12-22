@@ -92,7 +92,7 @@ Regression tests were added for owner predicates in SQL, scoped lists/deletes, e
 
 The transaction callback now receives a `PostgresTransactionClient` whose `query` method is bound to the checked-out connection. Commit and rollback use that same connection. The in-memory fallback snapshots its tables and restores them if the callback fails. Transaction commit/rollback audit failures no longer misreport a committed transaction as rolled back. A repository-wide source audit found no current application call sites for `PostgresPlatform.transaction`; tests exercise same-client commit/rollback and in-memory rollback behavior.
 
-**Verification still required:** add a real PostgreSQL integration test that verifies multi-statement rollback, commit visibility, and concurrent transaction behavior. The current unit tests use a fake client and do not prove actual PostgreSQL semantics.
+A live PostgreSQL integration test has now been added. The CI verify job starts an ephemeral PostgreSQL 16 service and runs the integration suite separately from the normal unit suite, so ordinary tests continue using their in-memory fixtures. The suite exercises real SQL tenant predicates for memory/studio records and verifies transaction rollback and commit against PostgreSQL. **Verification status:** this new live job is pending CI execution; do not mark it passed until the workflow completes.
 
 ### Project lookup — request-facing paths now use owner-scoped APIs; preview-session review remains
 
