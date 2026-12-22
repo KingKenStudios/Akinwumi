@@ -355,10 +355,21 @@ export class PostgresPlatform {
         await client.query('BEGIN');
         const revoked = await client.query(
           `UPDATE auth_sessions SET revoked_at = NOW(), updated_at = NOW()
-            WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND refresh_expires_at > $2`,
+            WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND refresh_expires_at > $2
+            RETURNING user_id, username, role`,
           [oldRefreshTokenHash, Date.now()]
         );
         if (Number(revoked.rowCount || 0) !== 1) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+        const consumed = revoked.rows?.[0];
+        // A refresh credential may only rotate into a replacement for the same
+        // persisted identity. Never let caller-supplied claims change its owner.
+        if (!consumed ||
+            String(consumed.user_id) !== replacement.userId ||
+            String(consumed.username) !== replacement.username ||
+            String(consumed.role) !== replacement.role) {
           await client.query('ROLLBACK');
           return false;
         }
