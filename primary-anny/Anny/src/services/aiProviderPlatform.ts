@@ -8,7 +8,7 @@ import { formatNaturalConversation } from '../utils/chatHelpers';
 import axios from 'axios';
 import { GoogleGenAI } from '@google/genai';
 import { envConfigService } from './envConfigService';
-import { ollamaDiscoveryService } from './ollamaService';
+import { isOllamaChatModel, ollamaDiscoveryService } from './ollamaService';
 import { assertOllamaMediaSupported, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
 import { resolveProviderAttempts } from './providerRoutingUtils';
 import { providerRegistryService } from './providerRegistryService';
@@ -348,8 +348,21 @@ export class AIProviderPlatform {
       (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst)
     );
     const hardware = getAdaptiveHardwareProfile();
+    const requestedModel = String(options.model || '').trim().replace(/^ollama:/i, '');
+    const discoveredChatModels = localExecution
+      ? (ollamaDiscoveryService.getLastDiscovery()?.discoveredModels || []).filter(model => isOllamaChatModel(model.name))
+      : [];
+    const eligibleChatModels = filterLocalModelsByBudget(discoveredChatModels, hardware.usableRamBudgetGb);
+    const modelForBudget = requestedModel
+      ? eligibleChatModels.find(model =>
+          model.name === requestedModel ||
+          (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
+        )
+      : eligibleChatModels.sort((a, b) => estimateLocalModelRamGb(b) - estimateLocalModelRamGb(a))[0];
     const modelRamEstimate = localExecution
-      ? estimateLocalModelRamGb({ name: String(options.model || 'unknown-local-model') })
+      ? (modelForBudget
+          ? estimateLocalModelRamGb(modelForBudget)
+          : estimateLocalModelRamGb({ name: requestedModel || 'unknown-local-model' }))
       : 1;
     const memorySlots = Math.max(1, Math.floor(Math.max(1, hardware.usableRamBudgetGb) / modelRamEstimate));
     const concurrencyLimit = Math.max(1, Math.min(hardware.maxParallelTasks, memorySlots));
