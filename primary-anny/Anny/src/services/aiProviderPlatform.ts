@@ -388,7 +388,7 @@ export class AIProviderPlatform {
       : `${baseSystemPrompt}\n\n${UNIVERSAL_ANNY_CONVERSATION_POLICY}`;
     const effectiveMessages = nonSystemMessages.length > 0 ? nonSystemMessages : messages;
     const executionPolicy = providerRegistryService.getExecutionPolicy();
-    const strictOffline = Boolean(options.offlineOnly || executionPolicy.mode === 'OFFLINE_ONLY');
+    const strictOffline = Boolean(options.offlineOnly || this.isStrictLocalExecution() || preferredProvider === 'ollama');
     // Offline is the default and cloud failover is opt-in. Explicitly selecting
     // local Ollama also prevents the prompt from ever being sent to a cloud API.
     const blockCloudFallback = Boolean(
