@@ -1,12 +1,12 @@
-"""
-ANNY - MODULE 01: NEURAL ORCHESTRATOR
-Description: The central brain that routes prompts to the correct inference engine.
-"""
-
+"""Local-first inference orchestration with explicit capability reporting."""
+import time
 from typing import Dict, Any, Optional
+
 from pydantic import BaseModel
 from core.hardware import HardwareEngine
 from ai.llama_cpp_engine import LlamaCppEngineManager
+from ai.ollama_client import OllamaClient
+
 
 class AIResponse(BaseModel):
     content: str
@@ -15,57 +15,96 @@ class AIResponse(BaseModel):
     latency: float
     offline: bool
 
+
 class NeuralOrchestrator:
     def __init__(self):
         self.hardware = HardwareEngine()
         self.llama_engine = LlamaCppEngineManager()
-        self.system_prompt = "You are ANNY, a universal offline-first ecosystem."
+        self.ollama = OllamaClient()
+        self.system_prompt = "You are Akinwumi, a local-first universal intelligence."
         self.active_tier = self.hardware.profile.tier
 
     def route_request(self, prompt: str, task_type: str = "general") -> Dict[str, Any]:
-        """
-        Determines the best model based on task complexity and hardware tier.
-        """
-        recommended_models = self.hardware.profile.recommended_models
-        
-        # Selection logic based on task_type
-        if task_type == "code":
-            selected_model = "deepseek-coder" if "deepseek-coder" in recommended_models else recommended_models[0]
-        elif task_type == "safety":
-            selected_model = "phi4-mini"  # High reasoning, small footprint
-        else:
-            selected_model = recommended_models[0]
+        """Choose only an eligible model already installed on this device."""
+        eligible = self.hardware.profile.recommended_models
+        if not eligible:
+            return {
+                "status": "NO_SAFE_LOCAL_MODEL_BUDGET",
+                "model": None,
+                "engine": None,
+                "offline_priority": True,
+                "network_required": False,
+                "automatic_model_downloads": False,
+            }
 
-        selected_backend = self.llama_engine.select_backend(
-            has_nvidia=self.hardware.profile.gpu_available,
-            has_vulkan=True
+        installed = self.ollama.list_local_models()
+        installed_by_base = {name.split(":")[0] for name in installed}
+        preferred = eligible[0]
+        if task_type in ("code", "coding"):
+            preferred = next((m for m in eligible if "coder" in m), preferred)
+
+        selected = next(
+            (m for m in eligible if m in installed or m.split(":")[0] in installed_by_base),
+            None,
         )
+        if selected is None:
+            return {
+                "status": "MODEL_NOT_INSTALLED",
+                "model": preferred,
+                "eligible_models": eligible,
+                "installed_models": installed,
+                "engine": "Ollama",
+                "offline_priority": True,
+                "network_required": False,
+                "automatic_model_downloads": False,
+                "message": "Install an eligible model explicitly before local inference.",
+            }
 
+        backend = self.llama_engine.select_backend(
+            has_nvidia=self.hardware.profile.gpu_available,
+            has_vulkan="vulkan" in self.llama_engine.backends,
+        )
         return {
-            "model": selected_model,
-            "engine": "Ollama" if not selected_backend else "LlamaCpp/Ollama",
-            "llama_cpp_path": selected_backend,
+            "status": "READY",
+            "model": selected,
+            "engine": "Ollama",
+            "llama_cpp_path": backend,
             "offline_priority": True,
-            "system_prompt": self.system_prompt
+            "network_required": False,
+            "automatic_model_downloads": False,
         }
 
     async def think(self, prompt: str, context: Optional[Dict] = None) -> AIResponse:
-        """
-        Placeholder for executing local inference. 
-        Actual implementation will link to Module 03 (ollama_client).
-        """
+        """Run real local Ollama inference; never fabricate a successful answer."""
         route = self.route_request(prompt)
-        
-        # Mock execution for Module 01 logic verification
+        model = route.get("model") or "none"
+        if route["status"] != "READY":
+            return AIResponse(
+                content=route.get("message", route["status"]),
+                engine="none",
+                model=model,
+                latency=0.0,
+                offline=True,
+            )
+
+        messages = [{"role": "system", "content": self.system_prompt}]
+        if context and isinstance(context.get("messages"), list):
+            messages.extend(context["messages"])
+        messages.append({"role": "user", "content": prompt})
+        started = time.monotonic()
+        result = self.ollama.chat(messages, model=route["model"])
+        elapsed = time.monotonic() - started
+        failed = result.startswith("Error:")
         return AIResponse(
-            content=f"[NEURAL LINK ACTIVE] Processing via {route['model']}...",
-            engine=route["engine"],
+            content=result,
+            engine="Ollama",
             model=route["model"],
-            latency=0.0,
-            offline=True
+            latency=round(elapsed, 3),
+            offline=True,
         )
+
 
 if __name__ == "__main__":
     orchestrator = NeuralOrchestrator()
-    print(f"Orchestrator Active. System Tier: {orchestrator.active_tier}")
-    print(f"Routing Strategy: {orchestrator.route_request('Write a python script', 'code')}")
+    print(f"Orchestrator active. System tier: {orchestrator.active_tier}")
+    print(orchestrator.route_request("Write a Python script", "code"))
