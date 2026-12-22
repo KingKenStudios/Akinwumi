@@ -538,6 +538,7 @@ export class ProviderRegistryService {
       for (const prov of this.providerRegistry.values()) {
         if (prov.providerId !== 'ollama') {
           prov.healthStatus = 'OFFLINE';
+          prov.isOnline = false;
           prov.lastError = 'Disabled in OFFLINE_ONLY mode';
         }
       }
