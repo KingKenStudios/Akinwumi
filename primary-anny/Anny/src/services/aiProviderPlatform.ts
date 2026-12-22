@@ -13,6 +13,9 @@ import { assertOllamaMediaSupported, resolveOllamaEmbeddingModel, resolveOllamaE
 import { resolveProviderAttempts } from './providerRoutingUtils';
 import { providerRegistryService } from './providerRegistryService';
 import { estimateLocalModelRamGb, filterLocalModelsByBudget, getAdaptiveHardwareProfile } from './adaptiveHardwareProfile';
+import { AdaptiveTaskGate } from './adaptiveTaskGate';
+
+const adaptiveInferenceGate = new AdaptiveTaskGate();
 
 export type AIProviderId = 
   | 'gemini' 
@@ -337,6 +340,26 @@ export class AIProviderPlatform {
 
   // Standard Chat execution with Automatic Failover & Retry
   public async chat(messages: ChatMessage[], options: ChatOptions = {}, preferredProvider?: AIProviderId): Promise<ChatResponse> {
+    const policy = providerRegistryService.getExecutionPolicy();
+    const localExecution = Boolean(
+      options.offlineOnly ||
+      policy.mode === 'OFFLINE_ONLY' ||
+      preferredProvider === 'ollama' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst)
+    );
+    const hardware = getAdaptiveHardwareProfile();
+    const modelRamEstimate = localExecution
+      ? estimateLocalModelRamGb({ name: String(options.model || 'unknown-local-model') })
+      : 1;
+    const memorySlots = Math.max(1, Math.floor(Math.max(1, hardware.usableRamBudgetGb) / modelRamEstimate));
+    const concurrencyLimit = Math.max(1, Math.min(hardware.maxParallelTasks, memorySlots));
+    return adaptiveInferenceGate.run(
+      concurrencyLimit,
+      () => this.chatInternal(messages, options, preferredProvider)
+    );
+  }
+
+  private async chatInternal(messages: ChatMessage[], options: ChatOptions = {}, preferredProvider?: AIProviderId): Promise<ChatResponse> {
     const overallStartTime = Date.now();
     const config = envConfigService.getConfig();
     const inlineSystemPrompts = messages
