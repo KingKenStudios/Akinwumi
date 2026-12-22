@@ -177,9 +177,10 @@ export async function chatWithAnny(
   const systemInstruction = buildAnnySystemInstruction(brand, teamName, isAdmin, images, systemPromptOverride, options);
   let modelName = options.lowLatency ? "gemini-3.1-flash-lite" : "gemini-4-hydrogen";
 
+  // navigator.onLine is an internet hint, not a test of same-origin local server access.
+  // Continue to the local Akinwumi API; the server enforces the selected execution policy.
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    logDiagnostic("Network offline. Cloud inference unavailable; local browser capabilities remain active.", "warning");
-    throw new Error("OFFLINE_UNAVAILABLE: Browser is offline. Cloud AI inference requires a network connection or a locally reachable Ollama backend.");
+    logDiagnostic("No internet detected. Attempting local Akinwumi server inference.", "info");
   }
 
   const primaryModel = MODEL_REGISTRY.find(m => m.id === modelName);
