@@ -888,31 +888,42 @@ export class ProjectPersistenceService {
   public async deleteProject(projectId: string, requesterUid: string, isAdmin: boolean): Promise<boolean> {
     if (!isValidProjectId(projectId)) return false;
     const cleanId = projectId.trim();
+    const owner = typeof requesterUid === 'string' ? requesterUid.trim() : '';
+    if (!isAdmin && !owner) throw new Error('MISSING_PROJECT_OWNER');
+
     const existing = await this.getProjectById(cleanId);
     if (!existing) return false;
-    if (!isAdmin && existing.ownerUserId !== requesterUid) {
+    if (!isAdmin && existing.ownerUserId !== owner) {
       throw new Error('FORBIDDEN_PROJECT_OWNERSHIP');
     }
 
-    this.deletedProjectIds.add(cleanId);
-    this.records.delete(cleanId);
-    const diskSaved = this.saveToDisk();
-    if (!diskSaved) {
-      this.deletedProjectIds.delete(cleanId);
-      this.records.set(cleanId, existing);
-      throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
-    }
-
+    // PostgreSQL is authoritative in durable mode. Enforce ownership in the
+    // DELETE statement itself so a stale pre-read cannot authorize a cross-tenant
+    // deletion if ownership changes between the read and the mutation.
     if (this.pool) {
       if (!(await this.ensurePgSchema())) {
         throw new Error('PROJECT_DELETE_POSTGRES_UNAVAILABLE');
       }
       try {
-        await this.pool.query('DELETE FROM anny_projects WHERE project_id = $1', [cleanId]);
+        const result = isAdmin
+          ? await this.pool.query('DELETE FROM anny_projects WHERE project_id = $1', [cleanId])
+          : await this.pool.query(
+            'DELETE FROM anny_projects WHERE project_id = $1 AND owner_user_id = $2',
+            [cleanId, owner]
+          );
+        if (Number(result.rowCount || 0) === 0) return false;
       } catch (err: any) {
         console.warn('[ProjectPersistence] Postgres deleteProject warning:', err?.message || err);
         throw new Error('PROJECT_DELETE_POSTGRES_UNAVAILABLE');
       }
+    }
+
+    this.deletedProjectIds.add(cleanId);
+    this.records.delete(cleanId);
+    if (!this.saveToDisk()) {
+      // Keep the in-memory tombstone after a successful database delete. The
+      // database remains authoritative and the failure must not resurrect cache.
+      throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
     }
     return true;
   }
