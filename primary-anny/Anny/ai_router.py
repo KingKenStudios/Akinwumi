@@ -6,9 +6,10 @@ Description: Dynamic model orchestration based on hardware telemetry and task pr
 
 import time
 import logging
-import random
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass
+
+from ai.ollama_client import OllamaClient
 
 @dataclass
 class ModelConfig:
@@ -28,6 +29,7 @@ class AIRouter:
         self.logger = self._setup_logger()
         self.circuit_open = False
         self.error_count = 0
+        self.ollama = OllamaClient()
         
         # Static Model Registry
         self.models = [
@@ -75,36 +77,64 @@ class AIRouter:
         return candidates[0].name
 
     def route_request(self, prompt: str, task: str = "general") -> Dict[str, Any]:
-        """
-        Executes routing logic with circuit breaker and retry mechanisms.
-        """
+        """Run actual local inference only when an eligible model is installed."""
         if self.circuit_open:
-            return {"error": "CIRCUIT_BREAKER_ACTIVE", "fallback": "tinyllama"}
+            return {"status": "CIRCUIT_BREAKER_ACTIVE", "error": "CIRCUIT_BREAKER_ACTIVE"}
 
         model = self.select_model(task)
-        
-        # Demonstration of Exponential Backoff / Retry
-        retries = 3
-        for attempt in range(retries):
-            try:
-                # Simulated inference call
-                self.logger.info(f"Routing to {model} (Attempt {attempt+1})")
-                
-                # In actual implementation, this links to ollama_client
-                result = {"status": "success", "model": model, "content": "[NEURAL_PROCESSING_MOCKED]"}
-                self.error_count = 0 
-                return result
-                
-            except Exception as e:
-                self.logger.warning(f"Routing failed: {str(e)}")
-                time.sleep(2 ** attempt) # 2, 4, 8 seconds
+        installed = self.ollama.list_local_models()
+        installed_model = next(
+            (
+                name for name in installed
+                if name == model or name.split(":")[0] == model.split(":")[0]
+            ),
+            None,
+        )
+        if installed_model is None:
+            return {
+                "status": "MODEL_NOT_INSTALLED",
+                "model": model,
+                "installed_models": installed,
+                "network_required": False,
+                "automatic_model_downloads": False,
+                "message": "No matching local model is installed. Install it explicitly to enable offline inference.",
+            }
+
+        try:
+            self.logger.info("Running local inference with %s", installed_model)
+            content = self.ollama.chat(
+                [{"role": "user", "content": prompt}],
+                model=installed_model,
+            )
+            if content.startswith("Error:"):
                 self.error_count += 1
-                
-        if self.error_count > 5:
-            self.circuit_open = True
-            self.logger.critical("SYSTEM_INSTABILITY_DETECTED: Opening Circuit Breaker.")
-            
-        return {"error": "ROUTING_FAILURE", "fallback": self.fallback_model()}
+                if self.error_count >= 3:
+                    self.circuit_open = True
+                return {
+                    "status": "LOCAL_INFERENCE_FAILED",
+                    "model": installed_model,
+                    "error": content,
+                    "network_required": False,
+                }
+            self.error_count = 0
+            return {
+                "status": "success",
+                "model": installed_model,
+                "content": content,
+                "offline": True,
+                "network_required": False,
+            }
+        except Exception as exc:
+            self.error_count += 1
+            if self.error_count >= 3:
+                self.circuit_open = True
+            self.logger.exception("Local inference failed")
+            return {
+                "status": "LOCAL_INFERENCE_FAILED",
+                "model": installed_model,
+                "error": str(exc),
+                "network_required": False,
+            }
 
     def fallback_model(self) -> str:
         """Determines the most stable low-range fallback."""
