@@ -472,7 +472,7 @@ export class ProjectPersistenceService {
     };
   }
 
-  public async upsertPreviewSession(input: PersistedPreviewSession): Promise<PersistedPreviewSession> {
+  public async upsertPreviewSession(input: PersistedPreviewSession, expectedUpdatedAt?: string | null): Promise<PersistedPreviewSession> {
     if (!/^prev_[a-f0-9]{16,64}$/.test(input.previewId) || !isValidProjectId(input.projectId)) {
       throw new Error('INVALID_PREVIEW_SESSION');
     }
@@ -518,14 +518,18 @@ export class ProjectPersistenceService {
              capability_expires_at=EXCLUDED.capability_expires_at,
              capability_revoked_at=EXCLUDED.capability_revoked_at
            WHERE anny_preview_sessions.owner_user_id = EXCLUDED.owner_user_id
+             ${expectedUpdatedAt === undefined ? '' : 'AND ($14::timestamptz IS NOT NULL AND anny_preview_sessions.updated_at = $14::timestamptz)'}
            RETURNING preview_id`,
           [record.previewId, record.projectId, record.ownerUserId, record.name, record.version,
             record.status, record.runtimeMode, record.entryFile, record.lastError,
-            record.startedAt, record.updatedAt, record.capabilityExpiresAt, record.capabilityRevokedAt]
+            record.startedAt, record.updatedAt, record.capabilityExpiresAt, record.capabilityRevokedAt, ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt])]
         );
-        if (Number(result.rowCount || 0) === 0) throw new Error('FORBIDDEN_PREVIEW_OWNERSHIP');
+        if (Number(result.rowCount || 0) === 0) {
+          if (expectedUpdatedAt !== undefined) throw new Error('PREVIEW_SESSION_CONCURRENT_MODIFICATION');
+          throw new Error('FORBIDDEN_PREVIEW_OWNERSHIP');
+        }
       } catch (error: any) {
-        if (String(error?.message || '').includes('FORBIDDEN_PREVIEW_OWNERSHIP')) throw error;
+        if (String(error?.message || '').includes('FORBIDDEN_PREVIEW_OWNERSHIP') || String(error?.message || '').includes('PREVIEW_SESSION_CONCURRENT_MODIFICATION')) throw error;
         throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
       }
     }
@@ -547,6 +551,29 @@ export class ProjectPersistenceService {
       throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
     }
     return record;
+  }
+
+
+  /**
+   * Atomically compare-and-set a preview lifecycle record. The per-project lock
+   * serializes disk-backed transitions in this process; PostgreSQL additionally
+   * enforces the expected updated_at predicate in the upsert itself.
+   */
+  public async compareAndSetPreviewSession(
+    input: PersistedPreviewSession,
+    expectedUpdatedAt: string | null
+  ): Promise<PersistedPreviewSession> {
+    const release = await this.acquireProjectWriteLock(input.projectId);
+    try {
+      const current = await this.getPreviewSessionByProjectIdForOwner(input.projectId, input.ownerUserId);
+      const currentUpdatedAt = current?.updatedAt ?? null;
+      if (currentUpdatedAt !== expectedUpdatedAt) {
+        throw new Error('PREVIEW_SESSION_CONCURRENT_MODIFICATION');
+      }
+      return await this.upsertPreviewSession(input, expectedUpdatedAt);
+    } finally {
+      release();
+    }
   }
 
   public async getPreviewSessionByIdForOwner(previewId: string, ownerUserId: string): Promise<PersistedPreviewSession | null> {
