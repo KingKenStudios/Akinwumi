@@ -11,6 +11,7 @@ import { envConfigService } from './envConfigService';
 import { ollamaDiscoveryService } from './ollamaService';
 import { assertOllamaMediaSupported, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
 import { resolveProviderAttempts } from './providerRoutingUtils';
+import { providerRegistryService } from './providerRegistryService';
 
 export type AIProviderId = 
   | 'gemini' 
@@ -181,7 +182,7 @@ export class AIProviderPlatform {
         cfg.anthropicApiKey || cfg.openrouterApiKey || cfg.xaiApiKey || cfg.mistralApiKey ||
         cfg.togetherApiKey || cfg.fireworksApiKey
       );
-      if (anyConfigured) {
+      if (anyConfigured && providerRegistryService.getExecutionMode() !== 'OFFLINE_ONLY') {
         void this.refreshHealthChecks();
       }
     }
@@ -202,7 +203,10 @@ export class AIProviderPlatform {
 
   public async refreshHealthChecks(): Promise<Record<AIProviderId, ProviderHealth>> {
     const config = envConfigService.getConfig();
-    const providers: AIProviderId[] = ['gemini', 'openai', 'anthropic', 'deepseek', 'qwen', 'groq', 'huggingface', 'openrouter', 'xai', 'mistral', 'together', 'fireworks', 'ollama'];
+    const configuredMode = providerRegistryService.getExecutionMode();
+    const providers: AIProviderId[] = configuredMode === 'OFFLINE_ONLY'
+      ? ['ollama']
+      : ['gemini', 'openai', 'anthropic', 'deepseek', 'qwen', 'groq', 'huggingface', 'openrouter', 'xai', 'mistral', 'together', 'fireworks', 'ollama'];
 
     await Promise.all(providers.map(async (p) => {
       const startTime = Date.now();
@@ -334,10 +338,16 @@ export class AIProviderPlatform {
       ? baseSystemPrompt
       : `${baseSystemPrompt}\n\n${UNIVERSAL_ANNY_CONVERSATION_POLICY}`;
     const effectiveMessages = nonSystemMessages.length > 0 ? nonSystemMessages : messages;
-    const strictOffline = Boolean(options.offlineOnly);
-    // Explicitly selecting local Ollama must never silently send the prompt to
-    // a cloud provider if local inference fails.
-    const blockCloudFallback = Boolean(options.offlineOnly || options.disableCloudFallback || preferredProvider === 'ollama');
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictOffline = Boolean(options.offlineOnly || executionPolicy.mode === 'OFFLINE_ONLY');
+    // Offline is the default and cloud failover is opt-in. Explicitly selecting
+    // local Ollama also prevents the prompt from ever being sent to a cloud API.
+    const blockCloudFallback = Boolean(
+      strictOffline ||
+      options.disableCloudFallback ||
+      preferredProvider === 'ollama' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst)
+    );
 
     if (strictOffline && preferredProvider && preferredProvider !== 'ollama') {
       throw new Error(`OFFLINE_UNAVAILABLE: Provider "${preferredProvider}" is blocked in OFFLINE_ONLY mode.`);
@@ -351,7 +361,7 @@ export class AIProviderPlatform {
       preferredProvider,
       {
         offlineOnly: strictOffline,
-        disableCloudFallback: Boolean(options.disableCloudFallback),
+        disableCloudFallback: blockCloudFallback,
         localProvider: 'ollama'
       }
     );
