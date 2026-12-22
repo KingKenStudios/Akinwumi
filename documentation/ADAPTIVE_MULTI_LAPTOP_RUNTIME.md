@@ -50,6 +50,19 @@ The Python adaptive profiler and TypeScript router are separate runtime entry po
 - The app's other Python and TypeScript inference paths still need a complete audit to ensure every route obeys the same offline policy.
 - OS-level outbound-network isolation, model installation UX, storage-volume selection, Windows/macOS/Linux packaging, and real inference benchmarks remain follow-up work. OFFLINE_ONLY blocks cloud inference and online provider probes in the app; it is not a firewall and does not prevent unrelated operating-system or application components from using the network.
 
+## Offline capability boundaries
+
+OFFLINE_ONLY prevents cloud inference; it does not magically provide a local model for every media task. Current honest boundaries:
+
+- Text/chat and embeddings require compatible local Ollama models to be installed.
+- Vision requires an installed local vision-capable model that fits the current RAM budget.
+- Local vector/logo generation is available through the deterministic SVG pipeline. General raster image generation requires a separately installed local Stable Diffusion-compatible service; no cloud image provider is used as fallback.
+- Music, instrumental, beat and SFX can use the deterministic local WAV synthesis path. Natural voice TTS is not certified offline in this implementation.
+- Speech transcription requires a configured local STT engine such as whisper.cpp/whisper-cli. Groq, Gemini and Hugging Face transcription are blocked in OFFLINE_ONLY.
+- Video can produce a storyboard/production plan, but real offline MP4 rendering is not certified here.
+
+Unavailable local capabilities return an explicit unavailable/error status. They must not be described as completed media generation.
+
 ## Verification
 
 Run from the repository root:
