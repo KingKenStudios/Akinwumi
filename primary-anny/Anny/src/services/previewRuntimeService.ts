@@ -846,7 +846,7 @@ export class PreviewRuntimeService {
         startedAt: session.startedAt,
         updatedAt: session.updatedAt
       });
-      await projectPersistenceService.updateProjectPreviewState(cleanProjId, 'RUNNING', null);
+      await projectPersistenceService.updateProjectPreviewState(cleanProjId, params.ownerUserId, 'RUNNING', null);
       this.sessionsById.set(previewId, session);
       this.previewIdByProject.set(cleanProjId, previewId);
       return session;
@@ -855,7 +855,7 @@ export class PreviewRuntimeService {
       if (msg === 'FORBIDDEN_PREVIEW_OWNERSHIP' || msg === 'FORBIDDEN_PROJECT_OWNERSHIP') {
         throw new Error(msg);
       }
-      await projectPersistenceService.updateProjectPreviewState(cleanProjId, 'ERROR', msg);
+      await projectPersistenceService.updateProjectPreviewState(cleanProjId, params.ownerUserId, 'ERROR', msg);
       throw new Error(msg);
     }
   }
@@ -918,7 +918,7 @@ export class PreviewRuntimeService {
       startedAt: session.startedAt,
       updatedAt: session.updatedAt
     });
-    await projectPersistenceService.updateProjectPreviewState(session.projectId, 'STOPPED');
+    await projectPersistenceService.updateProjectPreviewState(session.projectId, session.ownerUserId, 'STOPPED');
     this.sessionsById.set(previewId, session);
     return session;
   }
