@@ -2630,7 +2630,7 @@ async function startServer() {
     }
   });
 
-  app.get("/api/watchdog/status", requireAuth(), (_req, res) => {
+  app.get("/api/watchdog/status", requireAuth(), (req: AuthenticatedRequest, res) => {
     const cpuCount = os.cpus().length || 1;
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
