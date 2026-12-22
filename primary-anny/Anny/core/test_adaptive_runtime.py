@@ -19,6 +19,15 @@ def snapshot(ram, available, cores=8, disk=100, vram=None):
 
 
 class AdaptiveRuntimeTests(unittest.TestCase):
+    def test_real_host_detection_reports_valid_cross_platform_resources(self):
+        detected = AdaptiveRuntimeProfiler.detect()
+        self.assertTrue(detected.os_name)
+        self.assertTrue(detected.architecture)
+        self.assertGreaterEqual(detected.logical_cores, 1)
+        self.assertGreater(detected.total_ram_gb, 0)
+        self.assertGreater(detected.available_ram_gb, 0)
+        self.assertLessEqual(detected.available_ram_gb, detected.total_ram_gb)
+
     def test_low_memory_device_gets_small_or_no_model_without_cloud(self):
         profile = AdaptiveRuntimeProfiler(snapshot(4, 2.1, cores=2)).get_profile()
         self.assertEqual(profile["mode"], "LOCAL_FIRST")
