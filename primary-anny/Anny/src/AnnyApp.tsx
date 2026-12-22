@@ -316,7 +316,7 @@ export const AnnyApp: React.FC<AnnyAppProps> = (props) => {
       return <AnnySettingsView onToggleMobileMenu={handleToggleMenu} />;
     }
 
-    // Default / Chats / New Chat -> Primary Anny Chat & Builder Workspace
+    // Default / Chats / New Chat -> Primary Akinwumi Chat & Builder Workspace
     return (
       <AnnyWorkspace
         {...props}
@@ -361,7 +361,7 @@ export const AnnyApp: React.FC<AnnyAppProps> = (props) => {
           <div className="fixed inset-0 z-[1000] pointer-events-none flex items-center justify-center bg-cyan-400/10 backdrop-blur-[2px]">
             <div className="rounded-3xl border border-cyan-300/60 bg-slate-950/90 px-8 py-6 shadow-2xl text-center">
               <div className="text-lg font-semibold text-white">Drop files anywhere</div>
-              <div className="mt-1 text-sm text-slate-300">ANNY will receive them and keep them attached to your current task.</div>
+              <div className="mt-1 text-sm text-slate-300">Akinwumi will receive them and keep them attached to your current task.</div>
             </div>
           </div>
         )}
