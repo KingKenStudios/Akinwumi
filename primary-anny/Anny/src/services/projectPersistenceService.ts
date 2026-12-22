@@ -756,10 +756,11 @@ export class ProjectPersistenceService {
 
   public async updateProjectPreviewState(
     projectId: string,
+    ownerUserId: string,
     previewStatus: ProjectPreviewStatus,
     lastError?: string | null
   ): Promise<PersistedProjectRecord | null> {
-    const existing = await this.getProjectById(projectId);
+    const existing = await this.getProjectByIdForOwner(projectId, ownerUserId);
     if (!existing) return null;
     return this.upsertProject({
       projectId,
