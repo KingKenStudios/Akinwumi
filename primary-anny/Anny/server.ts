@@ -1356,9 +1356,9 @@ async function startServer() {
             version: persistedProjectRecord.version,
           });
           previewSummary = previewRuntimeService.getPublicSessionSummary(previewSession);
-          persistedProjectRecord = isAdmin
+          persistedProjectRecord = (isAdmin
             ? await projectPersistenceService.getProjectByIdForAdmin(effectiveProjectId, true)
-            : await projectPersistenceService.getProjectByIdForOwner(effectiveProjectId, verifiedUserId) || persistedProjectRecord;
+            : await projectPersistenceService.getProjectByIdForOwner(effectiveProjectId, verifiedUserId)) || persistedProjectRecord;
           updateLivePipelineProgress(reqExecId, verifiedUserId, {
             projectId: effectiveProjectId,
             projectName,
