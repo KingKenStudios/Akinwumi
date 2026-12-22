@@ -249,8 +249,12 @@ export class PreviewRuntimeService {
     };
   }
 
-  private async loadPersistedSession(previewId: string): Promise<PreviewSessionRecord | null> {
-    const persisted = await projectPersistenceService.getPreviewSessionById(previewId);
+  private async loadPersistedSession(previewId: string, requesterUid?: string, isAdmin = false): Promise<PreviewSessionRecord | null> {
+    const persisted = requesterUid
+      ? await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, requesterUid)
+      : isAdmin
+        ? await projectPersistenceService.getPreviewSessionByIdForAdmin(previewId, true)
+        : await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, '');
     if (!persisted) return null;
     const session = this.restoreSession(persisted);
     this.sessionsById.set(session.previewId, session);
@@ -258,7 +262,7 @@ export class PreviewRuntimeService {
     return session;
   }
 
-  public static getInstance(): PreviewRuntimeService {
+    public static getInstance(): PreviewRuntimeService {
     if (!PreviewRuntimeService.instance) {
       PreviewRuntimeService.instance = new PreviewRuntimeService();
     }
@@ -796,7 +800,9 @@ export class PreviewRuntimeService {
       });
     }
 
-    const persistedSession = await projectPersistenceService.getPreviewSessionByProjectId(cleanProjId);
+    const persistedSession = params.isAdmin
+      ? await projectPersistenceService.getPreviewSessionByProjectIdForAdmin(cleanProjId, true)
+      : await projectPersistenceService.getPreviewSessionByProjectIdForOwner(cleanProjId, project.ownerUserId);
     const previewId = persistedSession?.previewId || `prev_${crypto.randomBytes(12).toString('hex')}`;
     const currentTime = Date.now();
     const previousUpdateTime = persistedSession ? Date.parse(persistedSession.updatedAt) : 0;
@@ -846,7 +852,7 @@ export class PreviewRuntimeService {
         startedAt: session.startedAt,
         updatedAt: session.updatedAt
       });
-      await projectPersistenceService.updateProjectPreviewState(cleanProjId, params.ownerUserId, 'RUNNING', null);
+      await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'RUNNING', null);
       this.sessionsById.set(previewId, session);
       this.previewIdByProject.set(cleanProjId, previewId);
       return session;
@@ -855,7 +861,7 @@ export class PreviewRuntimeService {
       if (msg === 'FORBIDDEN_PREVIEW_OWNERSHIP' || msg === 'FORBIDDEN_PROJECT_OWNERSHIP') {
         throw new Error(msg);
       }
-      await projectPersistenceService.updateProjectPreviewState(cleanProjId, params.ownerUserId, 'ERROR', msg);
+      await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'ERROR', msg);
       throw new Error(msg);
     }
   }
@@ -884,7 +890,7 @@ export class PreviewRuntimeService {
     if (!VALID_PREVIEW_ID_REGEX.test(previewId)) {
       throw new Error('INVALID_PREVIEW_ID');
     }
-    const session = await this.loadPersistedSession(previewId);
+    const session = await this.loadPersistedSession(previewId, requesterUid, isAdmin);
     if (!session) {
       throw new Error('PREVIEW_SESSION_NOT_FOUND');
     }
