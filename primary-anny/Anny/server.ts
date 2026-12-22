@@ -592,7 +592,6 @@ async function startServer() {
       brand: "ANNY",
       executionMode: execPolicy.mode,
       hardware: isHardwareActive,
-      adaptiveHardwareProfile: getAdaptiveHardwareProfile(),
       keys: {
         gemini: geminiConfigured,
         groq: groqConfigured,
@@ -670,6 +669,11 @@ async function startServer() {
         }
       ]
     });
+  });
+
+  app.get("/api/system/hardware-profile", requireAuth(), (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(getAdaptiveHardwareProfile());
   });
 
   // Secure ANNY → Keda control bridge. Credentials stay server-side.
