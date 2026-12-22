@@ -238,7 +238,7 @@ const VerifiedVideoCard: React.FC<{ job: VideoJobRecord }> = ({ job }) => {
               onClick={() =>
                 void triggerAuthenticatedMediaDownload(
                   blobSrc || job.videoUrl!,
-                  `${job.jobId || 'anny-video'}.mp4`,
+                  `${job.jobId || 'akinwumi-video'}.mp4`,
                   (m) => setPlayErr(m)
                 )
               }
@@ -308,7 +308,7 @@ const VerifiedAudioCard: React.FC<{ audio: CreativeAudioResult }> = ({ audio }) 
             onClick={() =>
               void triggerAuthenticatedMediaDownload(
                 src,
-                `anny-${(audio.type || 'audio').toLowerCase()}-${Date.now()}.${ext}`,
+                `akinwumi-${(audio.type || 'audio').toLowerCase()}-${Date.now()}.${ext}`,
                 (m) => setAudioErr(m)
               )
             }
@@ -3999,17 +3999,17 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                         const blob = await zip.generateAsync({ type: 'blob' });
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a');
-                        const slug = (projectMetaState.name || projectMetaState.projectId || 'anny-project')
+                        const slug = (projectMetaState.name || projectMetaState.projectId || 'akinwumi-project')
                           .toLowerCase()
                           .replace(/[^a-z0-9._-]+/g, '-')
                           .replace(/^-|-$/g, '');
                         a.href = url;
-                        a.download = `${slug || 'anny-project'}.zip`;
+                        a.download = `${slug || 'akinwumi-project'}.zip`;
                         document.body.appendChild(a);
                         a.click();
                         document.body.removeChild(a);
                         URL.revokeObjectURL(url);
-                        showNotice(`Downloaded ${files.length} workspace files as ${slug || 'anny-project'}.zip`, 'success');
+                        showNotice(`Downloaded ${files.length} workspace files as ${slug || 'akinwumi-project'}.zip`, 'success');
                       } catch (err: any) {
                         showNotice(err?.message || 'Unable to package workspace ZIP bundle.', 'error');
                       }
@@ -4169,7 +4169,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                       setFileSearch={setFileSearch}
                       setRightTab={(tab) => setPreviewTab(tab)}
                       setVfsFiles={setVfsFiles}
-                      projectName={projectMetaState.name || activeProj?.id || WorkspaceManager.getInstance().getActiveProjectId() || 'anny-project'}
+                      projectName={projectMetaState.name || activeProj?.id || WorkspaceManager.getInstance().getActiveProjectId() || 'akinwumi-project'}
                       onSaveToProject={() => void persistVfsToServer()}
                       isSaving={projectMetaState.isSaving}
                     />
