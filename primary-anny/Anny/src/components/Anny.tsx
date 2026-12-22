@@ -66,8 +66,8 @@ const VIEW_TO_SUBTAB_MAP: Record<string, string> = {
 };
 
 export default function Anny(props: AnnyProps) {
-  const userEmail = props.user?.email || 'admin@anny.ai';
-  const userName = props.user?.displayName || 'ANNY Operative';
+  const userEmail = props.user?.email || 'admin@akinwumi.internal';
+  const userName = props.user?.displayName || 'Akinwumi User';
   const mappedSubTab = props.view ? (VIEW_TO_SUBTAB_MAP[props.view] || 'chats') : 'anny';
 
   return (
