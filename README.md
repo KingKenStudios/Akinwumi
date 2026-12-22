@@ -1,13 +1,13 @@
-# ANNY — Intelligence by Akinwumi Group
+# AKINWUMI — Intelligence by Akinwumi Group
 
 **One AI. One Brain. Unlimited Applications.**
 
-ANNY is an offline-first, online-capable, local-model-capable, provider-independent AI Operating System and Engineering Platform.
+AKINWUMI is an offline-first, online-capable, local-model-capable, provider-independent AI Operating System and Engineering Platform.
 
 ## Repository Layout
 
 - `/` — Root Node.js / npm workspace compatible with Google AI Studio Build (`package.json`, `index.html`, `src/main.tsx`, `vite.config.ts`, `tsconfig.json`, `metadata.json`, `.env.example`)
-- `/primary-anny/` — Primary ANNY application (frontend shell, backend Express server in `primary-anny/Anny/server.ts`, services, core intelligence modules, static assets, Firebase rules, and Docker Compose stack)
+- `/primary-anny/` — Primary AKINWUMI application (frontend shell, backend Express server in `primary-anny/Akinwumi/server.ts`, services, core intelligence modules, static assets, Firebase rules, and Docker Compose stack)
 - `/reference-anny/` — Preserved read-only reference archive for comparison and audit traceability
 - `/documentation/` — Architecture baselines, consolidation runbooks, and security review records
 
@@ -27,10 +27,10 @@ ANNY is an offline-first, online-capable, local-model-capable, provider-independ
    ```bash
    cp .env.example .env
    ```
-   - For development (`NODE_ENV=development`), ANNY generates ephemeral CSPRNG secrets in memory automatically if `JWT_SECRET`, `JWT_REFRESH_SECRET`, `SESSION_SECRET`, and `ENCRYPTION_KEY` are unset.
+   - For development (`NODE_ENV=development`), AKINWUMI generates ephemeral CSPRNG secrets in memory automatically if `JWT_SECRET`, `JWT_REFRESH_SECRET`, `SESSION_SECRET`, and `ENCRYPTION_KEY` are unset.
    - For production (`NODE_ENV=production`), you **must** supply strong 32+ character random values for `JWT_SECRET`, `JWT_REFRESH_SECRET`, `SESSION_SECRET`, and `ENCRYPTION_KEY`.
    - Cloud AI provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, etc.) remain strictly server-side. Never expose private keys to browser bundles.
-   - Optional self-hosted infrastructure (`OLLAMA_BASE_URL`, `DATABASE_URL`, `REDIS_URL`, `MINIO_ENDPOINT`, `QDRANT_URL`, `RABBITMQ_URL`, `CLICKHOUSE_URL`) is not mandatory to boot ANNY and is reported accurately as `not_configured` unless enabled.
+   - Optional self-hosted infrastructure (`OLLAMA_BASE_URL`, `DATABASE_URL`, `REDIS_URL`, `MINIO_ENDPOINT`, `QDRANT_URL`, `RABBITMQ_URL`, `CLICKHOUSE_URL`) is not mandatory to boot AKINWUMI and is reported accurately as `not_configured` unless enabled.
 
 3. **Start development server (unified frontend + backend on port 3000):**
    ```bash
@@ -51,7 +51,7 @@ ANNY is an offline-first, online-capable, local-model-capable, provider-independ
 
 ## S3 / MinIO Object Storage
 
-ANNY uses the official AWS SDK for JavaScript v3 (`@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`) with `forcePathStyle: true` for MinIO and S3-compatible storage backends.
+AKINWUMI uses the official AWS SDK for JavaScript v3 (`@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`) with `forcePathStyle: true` for MinIO and S3-compatible storage backends.
 
 - Explicit `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY` are required.
 - Default `minioadmin` credentials are rejected by policy.
