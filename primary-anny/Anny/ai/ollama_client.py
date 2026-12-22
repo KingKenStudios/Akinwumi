@@ -28,7 +28,9 @@ class OllamaClient:
             if client is None:
                 return "Error: Ollama Python package is not installed."
             response = client.chat(model=target_model, messages=messages)
-            return response['message']['content']
+            message = response.get('message') if isinstance(response, dict) else getattr(response, 'message', None)
+            content = message.get('content', '') if isinstance(message, dict) else getattr(message, 'content', '')
+            return str(content)
         except Exception as e:
             self.logger.error(f"Ollama chat error: {str(e)}")
             return f"Error: Local brain connection lost. {str(e)}"
@@ -43,7 +45,9 @@ class OllamaClient:
                 return
             stream = client.chat(model=target_model, messages=messages, stream=True)
             for chunk in stream:
-                yield chunk['message']['content']
+                message = chunk.get('message') if isinstance(chunk, dict) else getattr(chunk, 'message', None)
+                content = message.get('content', '') if isinstance(message, dict) else getattr(message, 'content', '')
+                yield str(content)
         except Exception as e:
             self.logger.error(f"Ollama stream error: {str(e)}")
             yield f"\n[CRITICAL] Stream interrupted: {str(e)}"
@@ -55,16 +59,24 @@ class OllamaClient:
             if client is None:
                 return []
             models_info = client.list()
-            return [m['name'] for m in models_info['models']]
+            models = models_info.get('models', []) if isinstance(models_info, dict) else getattr(models_info, 'models', [])
+            names = []
+            for model in models:
+                name = model.get('name') or model.get('model') if isinstance(model, dict) else getattr(model, 'name', None) or getattr(model, 'model', None)
+                if name:
+                    names.append(str(name))
+            return names
         except Exception:
             return []
 
-    def pull_model(self, model_name: str):
-        """Downloads a neural matrix if not present."""
+    def pull_model(self, model_name: str, *, allow_download: bool = False):
+        """Download a model only after an explicit caller opt-in."""
+        if not allow_download:
+            raise RuntimeError("MODEL_DOWNLOAD_DISABLED: pass allow_download=True only when you explicitly want to download this model.")
         client = self._load_client()
         if client is None:
             raise RuntimeError("Ollama Python package is not installed.")
-        print(f"Status: Synchronizing {model_name}...")
+        print(f"Status: Explicitly downloading {model_name}...")
         client.pull(model_name)
 
 if __name__ == "__main__":
