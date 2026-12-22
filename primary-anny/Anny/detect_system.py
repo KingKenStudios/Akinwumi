@@ -12,6 +12,8 @@ import sys
 import os
 import psutil
 
+from core.adaptive_runtime import AdaptiveRuntimeProfiler
+
 class UniversalProfiler:
     def __init__(self):
         self.os_name = platform.system()
@@ -178,168 +180,63 @@ class UniversalProfiler:
         return round(swap.total / (1024**3), 1)
     
     def classify_tier(self):
-        """
-        Classify system into performance tier
-        Returns: "MINIMAL", "LOW", "MEDIUM", "HIGH", "ULTRA", "LEGACY"
-        """
-        ram = self.get_ram_gb()
-        cores = self.get_cpu_cores()
-        freq = self.get_cpu_freq_mhz()
-        storage = self.get_storage_info()
-        
-        # Legacy detection (very old systems)
-        if ram < 4 or cores < 2 or freq < 1500:
-            return "LEGACY"
-        
-        # Minimal (can barely run)
-        if ram < 6:
-            return "MINIMAL"
-        
-        # Low (basic functionality)
-        if ram < 8 or (cores < 4 and freq < 2000):
-            return "LOW"
-        
-        # Medium (decent performance)
-        if ram < 16 or cores < 6:
-            return "MEDIUM"
-        
-        # High (full stack capable)
-        if ram < 32 or (not self.get_gpu_info()["has_cuda"] and ram < 24):
-            return "HIGH"
-        
-        # Ultra (workstation/server)
-        return "ULTRA"
-    
+        """Return the adaptive tier using currently available resources."""
+        return AdaptiveRuntimeProfiler().get_profile()["tier"]
+
     def get_recommendations(self):
-        """Get full system profile with AI stack recommendations"""
-        tier = self.classify_tier()
-        gpu_info = self.get_gpu_info()
-        storage = self.get_storage_info()
-        
-        # Model recommendations per tier
-        models = {
-            "LEGACY": {
-                "tier_name": "Legacy System",
-                "description": "Very limited — text-only AI, no vision/speech",
-                "primary_llm": "phi4",
-                "secondary_llm": None,
-                "embedding": "nomic-embed-text",
-                "vision_model": None,
-                "whisper_model": "tiny",
-                "piper_voice": "en_US-lessac-low",
-                "yolo_model": None,
-                "pytorch_backend": "cpu",
-                "max_model_size_gb": 2,
-                "features": ["text_chat", "basic_rag"],
-                "excluded": ["vision", "speech_synthesis", "ros2", "gazebo", "large_models"]
+        """Return conservative local-first recommendations for this device.
+
+        Recommendations are based on available RAM after a safety reserve,
+        rather than total RAM alone. This method never downloads models or
+        configures cloud fallback.
+        """
+        adaptive = AdaptiveRuntimeProfiler().get_profile()
+        budget = adaptive["resource_budget"]["usable_ram_budget_gb"]
+        selected = adaptive["local_inference"]["recommended_model"]
+        can_run_local = adaptive["local_inference"]["available"]
+
+        return {
+            "tier": adaptive["tier"],
+            "tier_name": adaptive["tier"].replace("_", " ").title(),
+            "description": "Adaptive local-first profile; verify installed model before inference.",
+            "primary_llm": selected,
+            "secondary_llm": None,
+            "embedding": "nomic-embed-text" if budget >= 2.5 else None,
+            "vision_model": "llava-phi3" if budget >= 8 else None,
+            "whisper_model": "tiny" if budget >= 4 else None,
+            "piper_voice": "en_US-lessac-low" if budget >= 2.5 else None,
+            "yolo_model": "yolov8n.pt" if budget >= 8 else None,
+            "pytorch_backend": "cuda" if adaptive["hardware"]["gpu_backend"] == "cuda" else "cpu",
+            "max_model_size_gb": round(max(0.0, budget - 1.0), 1),
+            "features": (
+                ["text_chat", "basic_rag"] if can_run_local and budget < 4 else
+                ["text_chat", "voice_io", "basic_rag"] if can_run_local and budget < 8 else
+                ["text_chat", "voice_io", "vision_on_demand", "rag", "coding_ai"] if can_run_local else
+                ["basic_ui", "local_files", "device_diagnostics"]
+            ),
+            "excluded": [
+                "automatic_model_downloads",
+                "mandatory_cloud_inference",
+                "unverified_gpu_acceleration",
+            ],
+            "system": {
+                "os": self.os_name,
+                "os_version": self.os_version,
+                "arch": self.arch,
+                "cpu": self.get_cpu_name(),
+                "cpu_cores": self.get_cpu_cores(),
+                "cpu_physical_cores": self.get_cpu_physical_cores(),
+                "cpu_freq_mhz": self.get_cpu_freq_mhz(),
+                "ram_gb": self.get_ram_gb(),
+                "ram_available_gb": self.get_ram_available_gb(),
+                "swap_gb": self.get_swap_gb(),
+                "gpu": adaptive["hardware"]["gpu_name"],
+                "gpu_vram_gb": adaptive["hardware"]["gpu_vram_gb"],
+                "storage": self.get_storage_info(),
             },
-            "MINIMAL": {
-                "tier_name": "Minimal",
-                "description": "Basic text AI with lightweight speech",
-                "primary_llm": "phi4",
-                "secondary_llm": "qwen2.5-3b",
-                "embedding": "nomic-embed-text",
-                "vision_model": None,
-                "whisper_model": "tiny",
-                "piper_voice": "en_US-lessac-low",
-                "yolo_model": None,
-                "pytorch_backend": "cpu",
-                "max_model_size_gb": 3,
-                "features": ["text_chat", "voice_input", "basic_rag"],
-                "excluded": ["vision", "speech_synthesis", "ros2", "gazebo"]
-            },
-            "LOW": {
-                "tier_name": "Low-End",
-                "description": "Functional AI with lightweight vision",
-                "primary_llm": "llama3.2",
-                "secondary_llm": "qwen2.5-3b",
-                "embedding": "nomic-embed-text",
-                "vision_model": "llava-phi3",
-                "whisper_model": "base",
-                "piper_voice": "en_US-lessac-medium",
-                "yolo_model": "yolov8n.pt",
-                "pytorch_backend": "cpu",
-                "max_model_size_gb": 6,
-                "features": ["text_chat", "voice_input", "voice_output", "basic_vision", "rag"],
-                "excluded": ["ros2", "gazebo", "large_models"]
-            },
-            "MEDIUM": {
-                "tier_name": "Mid-Range",
-                "description": "Balanced AI with good vision and speech",
-                "primary_llm": "llama3.2",
-                "secondary_llm": "qwen2.5-7b",
-                "embedding": "nomic-embed-text",
-                "vision_model": "llava-llama3",
-                "whisper_model": "small",
-                "piper_voice": "en_US-lessac-medium",
-                "yolo_model": "yolov8s.pt",
-                "pytorch_backend": "cpu",
-                "max_model_size_gb": 10,
-                "features": ["text_chat", "voice_input", "voice_output", "vision", "rag", "coding_ai"],
-                "excluded": ["ros2", "gazebo"]
-            },
-            "HIGH": {
-                "tier_name": "High-Performance",
-                "description": "Full AI stack with robotics simulation",
-                "primary_llm": "llama3.3",
-                "secondary_llm": "qwen3.5",
-                "embedding": "nomic-embed-text",
-                "vision_model": "llava-llama3",
-                "whisper_model": "medium",
-                "piper_voice": "en_US-lessac-medium",
-                "yolo_model": "yolov8m.pt",
-                "pytorch_backend": "cuda" if gpu_info["has_cuda"] else "cpu",
-                "max_model_size_gb": 20,
-                "features": ["text_chat", "voice_input", "voice_output", "vision", "rag", "coding_ai", "robotics_sim", "workflow_automation"],
-                "excluded": [] if self.os_name == "Linux" else ["ros2", "gazebo"]
-            },
-            "ULTRA": {
-                "tier_name": "Ultra Workstation",
-                "description": "Maximum capability with all features",
-                "primary_llm": "llama3.3",
-                "secondary_llm": "qwen3.5-72b",
-                "embedding": "nomic-embed-text",
-                "vision_model": "llava-llama3",
-                "whisper_model": "large-v3",
-                "piper_voice": "en_US-lessac-high",
-                "yolo_model": "yolov8x.pt",
-                "pytorch_backend": "cuda" if gpu_info["has_cuda"] else "cpu",
-                "max_model_size_gb": 50,
-                "features": ["all_features"],
-                "excluded": []
-            }
+            "adaptive_runtime": adaptive,
         }
-        
-        profile = models[tier].copy()
-        profile["tier"] = tier
-        profile["system"] = {
-            "os": self.os_name,
-            "os_version": self.os_version,
-            "arch": self.arch,
-            "cpu": self.get_cpu_name(),
-            "cpu_cores": self.get_cpu_cores(),
-            "cpu_physical_cores": self.get_cpu_physical_cores(),
-            "cpu_freq_mhz": self.get_cpu_freq_mhz(),
-            "ram_gb": self.get_ram_gb(),
-            "ram_available_gb": self.get_ram_available_gb(),
-            "swap_gb": self.get_swap_gb(),
-            "gpu": gpu_info,
-            "storage": storage
-        }
-        
-        # Storage warnings
-        if storage["free_gb"] < 20:
-            profile["storage_warning"] = "CRITICAL: Less than 20GB free. Large models may fail."
-            profile["max_model_size_gb"] = min(profile["max_model_size_gb"], 5)
-        elif storage["free_gb"] < 50:
-            profile["storage_warning"] = "Low storage. Consider external drive for models."
-        
-        # RAM warnings
-        if self.get_ram_available_gb() < 2:
-            profile["ram_warning"] = "Very low available RAM. Close other applications."
-        
-        return profile
-    
+
     def save_profile(self, filename="system_profile.json"):
         """Save profile to JSON"""
         profile = self.get_recommendations()
