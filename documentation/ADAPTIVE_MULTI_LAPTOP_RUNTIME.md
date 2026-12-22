@@ -24,11 +24,11 @@ Tiers are derived from usable RAM budget after a reserve, not from total RAM alo
 | Tier | Approximate usable RAM budget | Intended behavior |
 |---|---:|---|
 | LEGACY | under 2 GB or fewer than 2 logical CPU cores | UI, files and diagnostics; no local LLM claim |
-| MINIMAL | 2–4 GB | Small local model only when it fits |
-| LOW | 4–8 GB | Small model, one foreground task |
-| MEDIUM | 8–16 GB | Balanced local model and selected on-demand features |
-| HIGH | 16–28 GB | Larger local models and limited parallel workloads |
-| ULTRA | 28 GB or more | Workstation-class local models, subject to GPU/CPU and disk checks |
+| MINIMAL | under 2 GB | No model is recommended unless a model's measured working set fits |
+| LOW | 2–4 GB | Small local model, one foreground task |
+| MEDIUM | 4–8 GB | Small/balanced local model and selected on-demand features |
+| HIGH | 8–16 GB | Larger local models and limited parallel workloads |
+| ULTRA | 16 GB or more | Workstation-class local models, subject to CPU, GPU and disk checks |
 
 These are starting estimates, not guaranteed performance classes. The model catalog includes approximate quantized working-set estimates; actual memory depends on quantization, context length, runtime, OS, and concurrent applications.
 
