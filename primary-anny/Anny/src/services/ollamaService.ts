@@ -42,7 +42,7 @@ export function isTrustedLanOllamaEndpoint(endpoint: string): boolean {
         (a === 169 && b === 254);
     }
 
-    return host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:');
+    return host.includes(':') && (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:'));
   } catch {
     return false;
   }
