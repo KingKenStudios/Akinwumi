@@ -43,10 +43,7 @@ class NeuralOrchestrator:
             preferred = next((m for m in eligible if "coder" in m), preferred)
 
         selected = next(
-            (
-                installed_name for installed_name in installed
-                if any(installed_name == candidate for candidate in eligible)
-            ),
+            (candidate for candidate in reversed(eligible) if candidate in installed),
             None,
         )
         if selected is None:
