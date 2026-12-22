@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   buildAdaptiveHardwareProfile,
   estimateLocalModelRamGb,
+  filterLocalModelsByBudget,
 } from './adaptiveHardwareProfile';
 
 test('16 GB laptop profile uses available RAM, not total RAM alone', () => {
@@ -50,6 +51,18 @@ test('parameter count and quantization are used when model size is absent', () =
     details: { parameter_size: '7B', quantization_level: 'Q8_0' },
   });
   assert.ok(q8 > q4);
+});
+
+test('model routing excludes installed models that exceed current safe RAM', () => {
+  const models = [
+    { name: 'tiny:1b', details: { parameter_size: '1B', quantization_level: 'Q4_K_M' } },
+    { name: 'mid:7b', details: { parameter_size: '7B', quantization_level: 'Q4_K_M' } },
+    { name: 'large:14b', details: { parameter_size: '14B', quantization_level: 'Q4_K_M' } },
+  ];
+  const low = filterLocalModelsByBudget(models, 4);
+  const high = filterLocalModelsByBudget(models, 16);
+  assert.deepEqual(low.map(model => model.name), ['tiny:1b']);
+  assert.deepEqual(high.map(model => model.name), ['tiny:1b', 'mid:7b', 'large:14b']);
 });
 
 test('unknown model size is treated conservatively', () => {
