@@ -24,7 +24,8 @@ class OllamaManager:
     
     def __init__(self, default_model: str = "llama3.2"):
         self.default_model = default_model
-        self.host = "http://localhost:11434"
+        self.host = "http://127.0.0.1:11434"
+        self.client = ollama.Client(host=self.host)
         self._setup_logging()
 
     def _setup_logging(self):
@@ -77,7 +78,7 @@ class OllamaManager:
             )
         self.logger.info(f"Status: Explicitly downloading model {model_name}...")
         try:
-            ollama.pull(model_name)
+            self.client.pull(model_name)
             self.logger.info(f"Status: Model {model_name} successfully installed.")
             return True
         except Exception as e:
@@ -87,7 +88,7 @@ class OllamaManager:
     def get_installed_model_names(self) -> List[str]:
         """Return model tags already present in the local Ollama store."""
         try:
-            models = ollama.list()
+            models = self.client.list()
             items = models.get('models', []) if isinstance(models, dict) else getattr(models, 'models', [])
             names = []
             for item in items:
@@ -151,7 +152,7 @@ class OllamaManager:
             )
 
         try:
-            response = ollama.generate(
+            response = self.client.generate(
                 model=target_model,
                 prompt=prompt,
                 system=system,
@@ -174,7 +175,7 @@ class OllamaManager:
             yield f"RESOURCE_LIMIT: No installed tag for '{requested_model}' fits the safe RAM budget ({budget:.1f} GB)."
             return
         try:
-            stream = ollama.generate(model=target_model, prompt=prompt, stream=True)
+            stream = self.client.generate(model=target_model, prompt=prompt, stream=True)
             for chunk in stream:
                 if isinstance(chunk, dict):
                     yield str(chunk.get('response', ''))
