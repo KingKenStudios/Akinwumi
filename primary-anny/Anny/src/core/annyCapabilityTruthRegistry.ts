@@ -1,6 +1,6 @@
 /**
- * ANNY — CAPABILITY TRUTH REGISTRY (PHASE 25)
- * Machine-readable source of truth for all ANNY capabilities.
+ * AKINWUMI — CAPABILITY TRUTH REGISTRY (PHASE 25)
+ * Machine-readable source of truth for all Akinwumi capabilities.
  * Distinguishes between REAL, PARTIAL, BLOCKED, UNAVAILABLE, and UNKNOWN.
  * Truth over appearance.
  */
