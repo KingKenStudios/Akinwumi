@@ -262,11 +262,16 @@ class UniversalProfiler:
         print(f"Swap: {sys['swap_gb']} GB")
         print(f"Storage: {sys['storage']['total_gb']} GB total / {sys['storage']['free_gb']} GB free")
         
-        if sys['gpu']['gpus']:
+        gpu = sys.get("gpu")
+        if isinstance(gpu, dict) and gpu.get("gpus"):
             print("GPU(s):")
-            for gpu in sys['gpu']['gpus']:
-                print(f"   • {gpu['name']} ({gpu['vram_gb']} GB VRAM)")
-            print(f"   CUDA: {'✅ ' + sys['gpu']['cuda_version'] if sys['gpu']['has_cuda'] else '❌ Not available'}")
+            for device in gpu["gpus"]:
+                print(f"   • {device.get('name', 'Unknown GPU')} ({device.get('vram_gb', 0)} GB reported VRAM)")
+            print(f"   CUDA: {'✅ ' + str(gpu.get('cuda_version')) if gpu.get('has_cuda') else '❌ Not verified'}")
+        elif isinstance(gpu, dict) and gpu.get("gpu_name"):
+            print(f"GPU: {gpu['gpu_name']} ({gpu.get('gpu_vram_gb') or 'VRAM unknown'} GB)")
+        else:
+            print("GPU: Not verified; CPU-safe profile selected")
         
         print("-" * 60)
         print(f"🧠 Primary LLM: {p['primary_llm']}")
