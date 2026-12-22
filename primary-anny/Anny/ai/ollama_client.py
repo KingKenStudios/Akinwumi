@@ -16,7 +16,7 @@ class OllamaClient:
         """Load the optional local Ollama SDK without breaking lightweight installs."""
         try:
             import ollama
-            return ollama
+            return ollama.Client(host='http://127.0.0.1:11434')
         except ImportError:
             return None
 
