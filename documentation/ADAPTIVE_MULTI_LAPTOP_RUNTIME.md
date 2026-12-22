@@ -6,6 +6,10 @@ Akinwumi must run on a range of Windows, macOS and Linux laptops. It must not as
 
 The first implementation is the local-first hardware profile in `primary-anny/Anny/core/adaptive_runtime.py`. The legacy system detector and core hardware facade now consume this profile.
 
+## Execution mode
+
+Akinwumi now defaults to `OFFLINE_ONLY`. Unknown or legacy execution-mode values also resolve to `OFFLINE_ONLY`. In this mode, provider discovery and health checks only inspect the local Ollama endpoint; cloud providers are not contacted and prompts are not sent to cloud inference providers. A recognized online mode requires an explicit operator setting. The sample `.env.example` uses `ANNY_EXECUTION_MODE=OFFLINE_ONLY`.
+
 ## Runtime rules
 
 - Use total RAM and currently available RAM. Reserve memory for the operating system and other applications before recommending a model.
