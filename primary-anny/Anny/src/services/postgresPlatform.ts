@@ -877,6 +877,7 @@ export class PostgresPlatform {
       console.error('[PostgresPlatform] Transaction rolled back:', err);
       throw err;
     }
-  }}
+  }
+}
 
 export const postgresPlatform = PostgresPlatform.getInstance();
