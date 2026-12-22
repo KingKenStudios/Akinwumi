@@ -231,12 +231,16 @@ test('PostgreSQL project deletion rechecks owner in the DELETE statement to bloc
   });
   const originalQuery = pool.query.bind(pool);
   let simulateOwnershipRace = true;
+  let firstDeleteSql = '';
   pool.query = async (sql: string, params: any[] = []) => {
     if (/DELETE FROM anny_projects/.test(sql) && simulateOwnershipRace) {
       simulateOwnershipRace = false;
-      // Simulate a concurrent ownership change after the pre-read but before DELETE.
+      firstDeleteSql = sql;
+      // Model the database's atomic owner predicate after a concurrent ownership change.
       const row = pool.rows.get(params[0]);
       if (row) row.owner_user_id = 'tenant-b';
+      assert.match(sql, /AND owner_user_id = \\$2/);
+      return { rows: [], rowCount: 0 };
     }
     return originalQuery(sql, params);
   };
@@ -251,6 +255,7 @@ test('PostgreSQL project deletion rechecks owner in the DELETE statement to bloc
 
   try {
     assert.equal(await service.deleteProject('delete-race-project', 'tenant-a', false), false);
+    assert.match(firstDeleteSql, /AND owner_user_id = \\$2/);
     assert.equal(pool.rows.get('delete-race-project')?.owner_user_id, 'tenant-b');
     assert.equal(service.deletedProjectIds.has('delete-race-project'), false);
     assert.equal(service.records.has('delete-race-project'), false);
