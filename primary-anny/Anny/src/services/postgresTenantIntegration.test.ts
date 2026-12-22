@@ -142,3 +142,62 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
     await adminPool.end();
   }
 });
+
+test('live PostgreSQL isolates overlapping transactions on separate connections', {
+  skip: !process.env.DATABASE_URL
+}, async () => {
+  const adminPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const schema = `akinwumi_concurrency_${randomUUID().replace(/-/g, '')}`;
+  let scopedPool: any;
+  try {
+    await adminPool.query(`CREATE SCHEMA "${schema}"`);
+    scopedPool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      options: `-c search_path=${schema}`,
+      max: 4
+    });
+    await scopedPool.query('CREATE TABLE transaction_probe (id VARCHAR(80) PRIMARY KEY)');
+    const platform = Object.create(PostgresPlatform.prototype) as any;
+    platform.pool = scopedPool;
+    platform.inMemoryTables = new Map();
+    platform.logAudit = async () => ({});
+
+    let signalFirstStarted!: () => void;
+    const firstStarted = new Promise<void>(resolve => { signalFirstStarted = resolve; });
+    let releaseFirst!: () => void;
+    const holdFirst = new Promise<void>(resolve => { releaseFirst = resolve; });
+
+    const firstTransaction = platform.transaction(async (transaction: any) => {
+      const pid = Number((await transaction.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      await transaction.query('INSERT INTO transaction_probe (id) VALUES ($1)', ['rolled-back']);
+      signalFirstStarted();
+      await holdFirst;
+      throw new Error('CONCURRENT_ROLLBACK_EXPECTED');
+    });
+
+    await firstStarted;
+    const firstPid = Number((await scopedPool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    assert.equal(
+      Number((await scopedPool.query('SELECT COUNT(*) AS count FROM transaction_probe')).rows[0].count),
+      0,
+      'uncommitted data must not be visible outside its transaction'
+    );
+
+    const secondPid = await platform.transaction(async (transaction: any) => {
+      const pid = Number((await transaction.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      await transaction.query('INSERT INTO transaction_probe (id) VALUES ($1)', ['committed']);
+      return pid;
+    });
+    assert.notEqual(secondPid, firstPid, 'overlapping transactions must hold distinct PostgreSQL connections');
+
+    releaseFirst();
+    await assert.rejects(() => firstTransaction, /CONCURRENT_ROLLBACK_EXPECTED/);
+
+    const rows = await scopedPool.query('SELECT id FROM transaction_probe ORDER BY id');
+    assert.deepEqual(rows.rows.map((row: any) => row.id), ['committed']);
+  } finally {
+    if (scopedPool) await scopedPool.end();
+    await adminPool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await adminPool.end();
+  }
+});
