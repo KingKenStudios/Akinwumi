@@ -810,7 +810,7 @@ export class PreviewRuntimeService {
     const previousUpdateTime = persistedSession ? Date.parse(persistedSession.updatedAt) : 0;
     const now = new Date(Math.max(currentTime, Number.isFinite(previousUpdateTime) ? previousUpdateTime + 1 : currentTime)).toISOString();
     const startedAt = persistedSession?.startedAt || now;
-    const capabilityExpiresAt = new Date(Date.now() + PREVIEW_CAPABILITY_TTL_MS).toISOString();
+    const capabilityExpiresAt = new Date(Date.parse(now) + PREVIEW_CAPABILITY_TTL_MS).toISOString();
     const capabilityToken = this.deriveCapabilityToken({
       previewId,
       projectId: cleanProjId,
