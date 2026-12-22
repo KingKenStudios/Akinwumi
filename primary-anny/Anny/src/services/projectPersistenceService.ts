@@ -521,46 +521,87 @@ export class ProjectPersistenceService {
     return record;
   }
 
-  public async getPreviewSessionById(previewId: string): Promise<PersistedPreviewSession | null> {
+  public async getPreviewSessionByIdForOwner(previewId: string, ownerUserId: string): Promise<PersistedPreviewSession | null> {
     if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') throw new Error('MISSING_PREVIEW_OWNER');
     if (this.pool) {
       if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
       try {
         const result = await this.pool.query(
-          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 LIMIT 1',
-          [previewId]
+          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 AND owner_user_id = $2 LIMIT 1',
+          [previewId, owner]
         );
         if (result.rows.length === 0) return null;
         const record = this.mapPreviewSessionRow(result.rows[0]);
         this.previewSessions.set(record.previewId, record);
         return record;
-      } catch {
-        throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
-      }
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
+    }
+    const cached = this.previewSessions.get(previewId);
+    return cached?.ownerUserId === owner ? cached : null;
+  }
+
+  public async getPreviewSessionByIdForAdmin(previewId: string, isAdmin: boolean): Promise<PersistedPreviewSession | null> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
+    if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
+    if (this.pool) {
+      if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
+      try {
+        const result = await this.pool.query(
+          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 LIMIT 1', [previewId]
+        );
+        if (result.rows.length === 0) return null;
+        const record = this.mapPreviewSessionRow(result.rows[0]);
+        this.previewSessions.set(record.previewId, record);
+        return record;
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
     }
     return this.previewSessions.get(previewId) || null;
   }
 
-  public async getPreviewSessionByProjectId(projectId: string): Promise<PersistedPreviewSession | null> {
+  public async getPreviewSessionByProjectIdForOwner(projectId: string, ownerUserId: string): Promise<PersistedPreviewSession | null> {
+    if (!isValidProjectId(projectId)) return null;
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') throw new Error('MISSING_PREVIEW_OWNER');
+    const cleanId = projectId.trim();
+    if (this.pool) {
+      if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
+      try {
+        const result = await this.pool.query(
+          'SELECT * FROM anny_preview_sessions WHERE project_id = $1 AND owner_user_id = $2 LIMIT 1',
+          [cleanId, owner]
+        );
+        if (result.rows.length === 0) return null;
+        const record = this.mapPreviewSessionRow(result.rows[0]);
+        this.previewSessions.set(record.previewId, record);
+        return record;
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
+    }
+    return Array.from(this.previewSessions.values()).find(session =>
+      session.projectId === cleanId && session.ownerUserId === owner
+    ) || null;
+  }
+
+  public async getPreviewSessionByProjectIdForAdmin(projectId: string, isAdmin: boolean): Promise<PersistedPreviewSession | null> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
     if (!isValidProjectId(projectId)) return null;
     const cleanId = projectId.trim();
     if (this.pool) {
       if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
       try {
         const result = await this.pool.query(
-          'SELECT * FROM anny_preview_sessions WHERE project_id = $1 LIMIT 1',
-          [cleanId]
+          'SELECT * FROM anny_preview_sessions WHERE project_id = $1 LIMIT 1', [cleanId]
         );
         if (result.rows.length === 0) return null;
         const record = this.mapPreviewSessionRow(result.rows[0]);
         this.previewSessions.set(record.previewId, record);
         return record;
-      } catch {
-        throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
-      }
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
     }
     return Array.from(this.previewSessions.values()).find(session => session.projectId === cleanId) || null;
   }
+
 
   private mapProjectRow(row: any): PersistedProjectRecord {
     const files = sanitizeProjectFilesMap(row.files);
