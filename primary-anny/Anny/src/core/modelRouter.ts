@@ -215,11 +215,13 @@ export class ModelRouter {
 
   // Check if provider credentials exist or browser proxy is enabled
   public isProviderAvailable(provider: AIProviderId): boolean {
-    const mode = providerRegistryService.getExecutionMode();
-    if (mode === 'OFFLINE_ONLY' && provider !== 'ollama') {
+    const policy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = policy.mode === 'OFFLINE_ONLY' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst);
+    if (strictLocal && provider !== 'ollama') {
       return false;
     }
-    if (mode === 'ONLINE' && provider === 'ollama') {
+    if (policy.mode === 'ONLINE' && provider === 'ollama') {
       return false;
     }
 
