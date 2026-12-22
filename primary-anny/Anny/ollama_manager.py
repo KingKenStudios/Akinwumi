@@ -84,21 +84,46 @@ class OllamaManager:
             self.logger.error(f"Model download failed: {e}")
             return False
 
-    def is_model_available(self, model_name: str) -> bool:
-        """Checks whether the model is already present in the local Ollama vault."""
+    def get_installed_model_names(self) -> List[str]:
+        """Return model tags already present in the local Ollama store."""
         try:
             models = ollama.list()
             items = models.get('models', []) if isinstance(models, dict) else getattr(models, 'models', [])
+            names = []
             for item in items:
                 if isinstance(item, dict):
                     name = item.get('name') or item.get('model') or ''
                 else:
                     name = getattr(item, 'name', None) or getattr(item, 'model', None) or ''
-                if str(name).split(':')[0] == model_name.split(':')[0]:
-                    return True
-            return False
+                if name:
+                    names.append(str(name))
+            return names
         except Exception:
-            return False
+            return []
+
+    def is_model_available(self, model_name: str) -> bool:
+        """Checks whether the model is already present in the local Ollama vault."""
+        return any(
+            name == model_name or name.split(':')[0] == model_name.split(':')[0]
+            for name in self.get_installed_model_names()
+        )
+
+    def _resolve_safe_installed_model(self, requested_model: str):
+        """Choose the strongest installed tag matching the request that fits this device."""
+        installed = self.get_installed_model_names()
+        exact = [name for name in installed if name == requested_model]
+        candidates = exact or [
+            name for name in installed
+            if name.split(':')[0] == requested_model.split(':')[0]
+        ]
+        profile = AdaptiveRuntimeProfiler().get_profile()
+        budget = profile['resource_budget']['usable_ram_budget_gb']
+        safe = [
+            name for name in candidates
+            if self._required_model_ram_gb(name) <= budget
+        ]
+        selected = max(safe, key=self._required_model_ram_gb) if safe else None
+        return selected, bool(candidates), budget
 
     def _required_model_ram_gb(self, model_name: str) -> float:
         """Use the most conservative matching catalog estimate for ambiguous tags."""
@@ -116,19 +141,18 @@ class OllamaManager:
 
     def run_prompt(self, prompt: str, model: Optional[str] = None, system: str = "") -> str:
         """Run inference only with an already-installed model that fits safe RAM."""
-        target_model = model or self.default_model
-        if not self.is_model_available(target_model):
+        requested_model = model or self.default_model
+        target_model, installed_match, budget = self._resolve_safe_installed_model(requested_model)
+        if not installed_match:
             return (
-                f"OFFLINE_UNAVAILABLE: Model '{target_model}' is not installed locally. "
+                f"OFFLINE_UNAVAILABLE: Model '{requested_model}' is not installed locally. "
                 "Install or transfer a model explicitly; Akinwumi will not download it automatically."
             )
-        if not self._model_fits_current_hardware(target_model):
-            required = self._required_model_ram_gb(target_model)
-            profile = AdaptiveRuntimeProfiler().get_profile()
-            budget = profile['resource_budget']['usable_ram_budget_gb']
+        if not target_model:
+            required = self._required_model_ram_gb(requested_model)
             return (
-                f"RESOURCE_LIMIT: Model '{target_model}' needs an estimated {required:.1f} GB, "
-                f"but the current safe RAM budget is {budget:.1f} GB."
+                f"RESOURCE_LIMIT: No installed tag for '{requested_model}' fits this device. "
+                f"The conservative estimate is {required:.1f} GB and the current safe RAM budget is {budget:.1f} GB."
             )
 
         try:
@@ -146,12 +170,13 @@ class OllamaManager:
 
     def stream_response(self, prompt: str, model: Optional[str] = None) -> Generator[str, None, None]:
         """Stream only from an installed local model that fits the current RAM budget."""
-        target_model = model or self.default_model
-        if not self.is_model_available(target_model):
-            yield f"OFFLINE_UNAVAILABLE: Model '{target_model}' is not installed locally."
+        requested_model = model or self.default_model
+        target_model, installed_match, budget = self._resolve_safe_installed_model(requested_model)
+        if not installed_match:
+            yield f"OFFLINE_UNAVAILABLE: Model '{requested_model}' is not installed locally."
             return
-        if not self._model_fits_current_hardware(target_model):
-            yield f"RESOURCE_LIMIT: Model '{target_model}' exceeds this device's safe RAM budget."
+        if not target_model:
+            yield f"RESOURCE_LIMIT: No installed tag for '{requested_model}' fits the safe RAM budget ({budget:.1f} GB)."
             return
         try:
             stream = ollama.generate(model=target_model, prompt=prompt, stream=True)
