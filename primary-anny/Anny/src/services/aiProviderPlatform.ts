@@ -1029,10 +1029,12 @@ export class AIProviderPlatform {
     const { creativeGenerationService } = await import('./creativeGenerationService');
     const { normalizeImageSource } = await import('../creative/mediaNormalization');
     const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
     const result = await creativeGenerationService.generateCreativeImage({
       prompt: options.prompt,
       aspectRatio: options.aspectRatio || '1:1',
-      ...(executionPolicy.mode === 'OFFLINE_ONLY' ? { providerPreference: 'local-vector-svg' } : {}),
+      ...(strictLocal ? { providerPreference: 'local-vector-svg' } : {}),
     });
 
     const normalized = normalizeImageSource({
@@ -1064,7 +1066,7 @@ export class AIProviderPlatform {
       prompt: options.prompt,
       durationSeconds: options.durationSeconds || 8,
       aspectRatio: options.aspectRatio || '16:9',
-      ...(providerRegistryService.getExecutionMode() === 'OFFLINE_ONLY' ? { providerOverride: 'offline' } : {}),
+      ...(this.isStrictLocalExecution() ? { providerOverride: 'offline' } : {}),
     });
 
     // If an active render job was queued/started, poll up to 30s for completion so callers receive either playable media or honest terminal/in-progress status
@@ -1095,7 +1097,7 @@ export class AIProviderPlatform {
     const res = await creativeGenerationService.generateCreativeAudio({
       prompt: options.prompt,
       type: options.type || 'MUSIC',
-      mode: providerRegistryService.getExecutionMode() === 'OFFLINE_ONLY' ? 'offline' : (options.mode || 'auto'),
+      mode: this.isStrictLocalExecution() ? 'offline' : (options.mode || 'auto'),
     });
     return {
       audioUrl: res.audioUrl || '',
@@ -1114,7 +1116,7 @@ export class AIProviderPlatform {
   public async transcribe(audio: Buffer | Blob, options: { model?: string; language?: string } = {}, provider: AIProviderId = 'groq'): Promise<{ text: string; provider: AIProviderId }> {
     const config = envConfigService.getConfig();
     const startTime = Date.now();
-    if (providerRegistryService.getExecutionMode() === 'OFFLINE_ONLY' && provider !== 'ollama') {
+    if (this.isStrictLocalExecution() && provider !== 'ollama') {
       throw new Error('OFFLINE_UNAVAILABLE: Cloud speech transcription is blocked in OFFLINE_ONLY mode. Use the local STT service.');
     }
 
@@ -1163,6 +1165,12 @@ export class AIProviderPlatform {
     }
 
     throw new Error(`STT capability unavailable for provider: ${provider}`);
+  }
+
+  private isStrictLocalExecution(): boolean {
+    const policy = providerRegistryService.getExecutionPolicy();
+    return policy.mode === 'OFFLINE_ONLY' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst);
   }
 
   // Model listing
