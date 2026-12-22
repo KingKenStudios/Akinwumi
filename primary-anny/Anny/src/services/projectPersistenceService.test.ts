@@ -469,3 +469,54 @@ test('preview-session reads are tenant-scoped and admin access is explicit', asy
     fixture.cleanup();
   }
 });
+
+test('preview lifecycle compare-and-set rejects a stale concurrent transition', async () => {
+  const fixture = createIsolatedService();
+  try {
+    await fixture.service.upsertProject({
+      projectId: 'preview-cas-project',
+      ownerUserId: 'tenant-a',
+      name: 'Preview CAS project'
+    });
+    const initialUpdatedAt = '2026-12-22T10:00:00.000Z';
+    const initial = {
+      previewId: 'prev_aaaaaaaaaaaaaaaa',
+      projectId: 'preview-cas-project',
+      ownerUserId: 'tenant-a',
+      name: 'Preview CAS project',
+      version: 1,
+      status: 'RUNNING' as const,
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX' as const,
+      entryFile: '/src/App.tsx',
+      lastError: null,
+      startedAt: initialUpdatedAt,
+      updatedAt: initialUpdatedAt,
+      capabilityExpiresAt: '2026-12-23T10:00:00.000Z',
+      capabilityRevokedAt: null
+    };
+    await fixture.service.upsertPreviewSession(initial);
+    const firstTransition = {
+      ...initial,
+      status: 'STOPPED' as const,
+      updatedAt: '2026-12-22T10:00:01.000Z',
+      capabilityRevokedAt: '2026-12-22T10:00:01.000Z'
+    };
+    const staleRefresh = {
+      ...initial,
+      status: 'RUNNING' as const,
+      updatedAt: '2026-12-22T10:00:02.000Z',
+      capabilityExpiresAt: '2026-12-23T10:00:02.000Z'
+    };
+    const outcomes = await Promise.allSettled([
+      fixture.service.compareAndSetPreviewSession(firstTransition, initialUpdatedAt),
+      fixture.service.compareAndSetPreviewSession(staleRefresh, initialUpdatedAt)
+    ]);
+    assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(outcomes.filter(result => result.status === 'rejected').length, 1);
+    const final = await fixture.service.getPreviewSessionByProjectIdForOwner('preview-cas-project', 'tenant-a');
+    assert.equal(final?.status, 'STOPPED');
+    assert.ok(final?.capabilityRevokedAt);
+  } finally {
+    fixture.cleanup();
+  }
+});
