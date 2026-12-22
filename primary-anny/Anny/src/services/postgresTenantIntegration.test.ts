@@ -255,6 +255,34 @@ test('live PostgreSQL migrates legacy preview capability expiry and stopped-sess
     assert.equal(stopped.status, 'STOPPED');
     assert.ok(stopped.capability_revoked_at);
     assert.ok(stopped.capability_expires_at);
+
+    await scopedPool.query(
+      "INSERT INTO anny_projects (project_id, owner_user_id, name) VALUES ($1, $2, $3)",
+      ['new-preview-project', 'tenant-a', 'New preview project']
+    );
+    projectStore.deletedProjectIds = new Set();
+    projectStore.projectWriteLocks = new Map();
+    const newExpiry = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    await projectStore.upsertPreviewSession({
+      previewId: 'prev_cccccccccccccccc',
+      projectId: 'new-preview-project',
+      ownerUserId: 'tenant-a',
+      name: 'New preview project',
+      version: 1,
+      status: 'RUNNING',
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+      entryFile: '/src/App.tsx',
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      capabilityExpiresAt: newExpiry,
+      capabilityRevokedAt: null
+    });
+    const persistedCapability = await scopedPool.query(
+      'SELECT capability_expires_at, capability_revoked_at FROM anny_preview_sessions WHERE preview_id = $1',
+      ['prev_cccccccccccccccc']
+    );
+    assert.equal(new Date(persistedCapability.rows[0].capability_expires_at).toISOString(), newExpiry);
+    assert.equal(persistedCapability.rows[0].capability_revoked_at, null);
   } finally {
     if (scopedPool) await scopedPool.end();
     await adminPool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
