@@ -72,7 +72,7 @@ test('preview sessions and capability URLs restore after a fresh runtime instanc
     assert.equal(fs.statSync(path.join(directory, 'projects.json')).mode & 0o777, 0o600);
     await assert.rejects(
       () => secondRuntime.getPreviewSessionStatus(first.previewId, 'tenant-b', false),
-      /FORBIDDEN_PREVIEW_OWNERSHIP/
+      /PREVIEW_SESSION_NOT_FOUND/
     );
   } finally {
     singleton.pool = originalPool;
