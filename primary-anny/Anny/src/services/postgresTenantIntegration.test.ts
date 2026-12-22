@@ -102,8 +102,8 @@ test('live PostgreSQL enforces tenant predicates and transaction commit/rollback
     const previewId = 'prev_0123456789abcdef01234567';
     await scopedPool.query(
       `INSERT INTO anny_preview_sessions
-        (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, started_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),NOW())`,
+        (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, started_at, updated_at, capability_expires_at, capability_revoked_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),NOW(),NOW() + INTERVAL '24 hours',NULL)`,
       [previewId, 'project-a', 'tenant-a', 'Tenant A preview', 1, 'RUNNING', 'ISOLATED_OPQ_ORIGIN_SANDBOX', '/src/App.tsx']
     );
     const projectStore = Object.create(ProjectPersistenceService.prototype) as any;
