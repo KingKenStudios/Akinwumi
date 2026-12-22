@@ -598,7 +598,7 @@ export class ProjectPersistenceService {
     };
   }
 
-  public async getProjectById(projectId: string): Promise<PersistedProjectRecord | null> {
+  private async getProjectById(projectId: string): Promise<PersistedProjectRecord | null> {
     if (!isValidProjectId(projectId)) return null;
     const cleanId = projectId.trim();
 
