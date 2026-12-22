@@ -576,6 +576,30 @@ export class PostgresPlatform {
       .slice(0, limit) as T[];
   }
 
+  /** Cross-tenant listing is a separate API and requires an explicit server-side admin decision. */
+  public async listAllForAdmin<T extends DatabaseRecord>(
+    tableName: string, isAdmin: boolean, limit = 100
+  ): Promise<T[]> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE: cross-tenant listing requires administrator authorization.');
+    if (tableName !== 'studio_records') {
+      throw new Error(`POSTGRES_TABLE_NOT_IMPLEMENTED: admin lists for '${tableName}' are not implemented.`);
+    }
+    const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(200, Math.floor(limit))) : 100;
+    if (this.pool) {
+      const result = await this.pool.query(
+        'SELECT * FROM studio_records ORDER BY created_at DESC, id DESC LIMIT $1',
+        [safeLimit]
+      );
+      return result.rows.map((row: any) => this.mapOwnedRow(tableName, row)) as T[];
+    }
+    if (requiresDurablePersistence()) {
+      throw new Error('POSTGRES_NOT_CONFIGURED: durable admin listing is required.');
+    }
+    return Array.from(this.inMemoryTables.get(tableName)?.values() || [])
+      .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, safeLimit) as T[];
+  }
+
   /** Delete only when both record ID and owner match. */
   public async deleteForOwner(tableName: string, id: string, ownerUserId: string, scope?: 'private' | 'global'): Promise<boolean> {
     const owner = this.requireOwnerId(ownerUserId);
