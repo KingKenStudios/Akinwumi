@@ -3,11 +3,11 @@
 Review target: `feat/adaptive-multilaptop-runtime`  
 Review baseline: `754863a080ca1935623cc61e527759800e05a377`  
 Date: 2026-12-22  
-Status: **Memory, project, preview-session owner scoping, transaction-client binding, UUID audit IDs, and live PostgreSQL tenant/commit/rollback coverage are implemented on the development branch. A concurrent-transaction integration regression was added at PR head `01a6105` and is awaiting CI. Preview-capability expiry/revocation remains an open hardening item.**
+Status: **Memory isolation, owner-scoped project/preview access, transaction-client binding, UUID audit IDs, and PostgreSQL tenant/transaction/concurrency coverage are implemented on the development branch. Preview capability URLs now expire after 24 hours and have persisted revocation; legacy PostgreSQL/disk migration, stop/restart, expiry, and secret-rotation regression coverage has been added. Verification of the newest commits is pending CI. Concurrent stop/refresh race behavior remains a follow-up.**
 
 ## Scope
 
-Reviewed the PostgreSQL abstraction, project persistence ownership checks, the memory tenant-scope helper, and the memory engine's process-local and RAG storage paths. This is a source review, not a production penetration test or a live PostgreSQL integration test.
+Reviewed the PostgreSQL abstraction, project persistence ownership checks, the memory tenant-scope helper, and the memory engine's process-local and RAG storage paths. This is a source review with live PostgreSQL integration coverage in CI; it is not a production penetration test.
 
 ## Findings
 
