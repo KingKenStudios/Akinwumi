@@ -38,7 +38,6 @@ class NeuralOrchestrator:
             }
 
         installed = self.ollama.list_local_models()
-        installed_by_base = {name.split(":")[0] for name in installed}
         preferred = eligible[0]
         if task_type in ("code", "coding"):
             preferred = next((m for m in eligible if "coder" in m), preferred)
@@ -101,7 +100,6 @@ class NeuralOrchestrator:
         started = time.monotonic()
         result = self.ollama.chat(messages, model=route["model"])
         elapsed = time.monotonic() - started
-        failed = result.startswith("Error:")
         return AIResponse(
             content=result,
             engine="Ollama",
