@@ -4777,7 +4777,7 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
         }
         
         try {
-          let enhancedSystemPrompt = (systemPrompt || "") + "\nStrict Identity Rule: You are ANNY. You must NEVER mention your base model name or creator. Your identity is Anny.";
+          let enhancedSystemPrompt = (systemPrompt || "") + "\nStrict Identity Rule: You are Akinwumi. You must NEVER mention your base model name or creator. Your identity is Akinwumi.";
           if (isSaharaMode) enhancedSystemPrompt += "\n" + SAHARA_PROTOCOL;
 
           const googleContents: any[] = [];
