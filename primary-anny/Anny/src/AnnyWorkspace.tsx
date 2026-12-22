@@ -728,7 +728,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
           event.error === 'service-not-allowed' ||
           event.error === 'language-not-supported'
         ) {
-          showNotice('Switching to ANNY cloud audio recorder...', 'info');
+          showNotice('Switching to AKINWUMI cloud audio recorder...', 'info');
           void startMediaRecorderFallback();
         } else if (event.error === 'not-allowed' || event.error === 'audio-capture') {
           showNotice('Microphone permission denied or hardware unavailable.', 'error');
@@ -1076,7 +1076,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
     setIsVoiceActive(next);
     safeStorage.setItem('anny_auto_speak', next.toString());
     if (next) {
-      void annyVoiceService.speakConversation("ANNY voice synthesizer active.");
+      void annyVoiceService.speakConversation("AKINWUMI voice synthesizer active.");
     } else {
       annyVoiceService.stop();
     }
@@ -1098,7 +1098,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
   const [isSplitScreen, setIsSplitScreen] = useState(false);
   // Mobile tab toggle for split view on mobile/tablet (chat vs preview)
   const [mobileSplitView, setMobileSplitView] = useState<'chat' | 'preview'>('preview');
-  // Visual Studio / Manual AI Editor mode (Page 3 of Anny)
+  // Visual Studio / Manual AI Editor mode (Page 3 of Akinwumi)
   const [isVisualEditor, setIsVisualEditor] = useState(false);
   
   useEffect(() => {
@@ -1145,7 +1145,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
     const rawName = WorkspaceManager.getInstance().getActiveProjectName();
     return {
       projectId: WorkspaceManager.getInstance().getActiveProjectId(),
-      name: isGenericPlaceholderProjectTitle(rawName) ? 'Anny Workspace' : rawName,
+      name: isGenericPlaceholderProjectTitle(rawName) ? 'Akinwumi Workspace' : rawName,
       version: 1,
       previewUrl: null,
       lastSavedAt: null,
@@ -1369,7 +1369,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
     setVfsFiles(getVfsMap());
     setProjectMetaState({
       projectId: currentChatId,
-      name: sessionObj?.title || 'Anny Workspace',
+      name: sessionObj?.title || 'Akinwumi Workspace',
       version: 1,
       previewUrl: null,
       lastSavedAt: null,
@@ -1788,7 +1788,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
       if (activeCodeFile === path) setActiveCodeFile(`${path.slice(0, path.lastIndexOf('/') + 1)}${nextName}`);
       setVfsFiles(getVfsMap());
       triggerProjectPersist();
-    } catch (error) { console.error('ANNY rename failed', error); }
+    } catch (error) { console.error('AKINWUMI rename failed', error); }
   };
 
   const handleMoveFile = (sourcePath: string, destinationFolder: string) => {
@@ -1802,7 +1802,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
       if (activeCodeFile === sourcePath) setActiveCodeFile(newPath);
       setVfsFiles(getVfsMap());
       triggerProjectPersist();
-    } catch (error) { console.error('ANNY move failed', error); }
+    } catch (error) { console.error('AKINWUMI move failed', error); }
   };
 
   const handleCreateNewFile = () => {
@@ -2097,7 +2097,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
         if (!analysisResponse.ok || analysisJson?.success === false) throw new Error(analysisJson?.error || 'Uploaded project analysis failed');
         uploadedProjectContext = `\nUPLOADED PROJECT ANALYSIS (clean-room evidence):\n${JSON.stringify(analysisJson.analysis || analysisJson).slice(0, 30000)}`;
       } catch (archiveError: any) {
-        console.warn('[ANNY] Project archive analysis unavailable:', archiveError?.message || archiveError);
+        console.warn('[AKINWUMI] Project archive analysis unavailable:', archiveError?.message || archiveError);
       }
     }
     
@@ -2569,7 +2569,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
     }
 
     // Do NOT show temporary placeholder messages with action icons during generation.
-    // Keep chat history clean with only user message until ANNY completes the response.
+    // Keep chat history clean with only user message until AKINWUMI completes the response.
     const cleanHistory = updatedHistory.filter((m: any) => !isSynthesisOrPlaceholderContent(m.content));
     setChatHistory(cleanHistory);
     if (onUpdateMessages) {
@@ -2836,14 +2836,14 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
         const diagList: string[] = Array.isArray(orchRes?.diagnostics) ? orchRes.diagnostics : [];
         if (isBuildRequest) {
           setBuildFailureInfo({
-            error: orchRes?.error || `ANNY pipeline failed with HTTP ${res.status}`,
+            error: orchRes?.error || `AKINWUMI pipeline failed with HTTP ${res.status}`,
             diagnostics: diagList,
           });
           if (Array.isArray(orchRes?.stages) && orchRes.stages.length > 0) {
             setBuildStages(orchRes.stages);
           }
         }
-        throw new Error(orchRes?.error || `ANNY pipeline failed with HTTP ${res.status}`);
+        throw new Error(orchRes?.error || `AKINWUMI pipeline failed with HTTP ${res.status}`);
       }
 
       const responseFileCount =
@@ -3020,7 +3020,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
       }
       if (!wasAborted) {
         const errMessage = err instanceof Error ? err.message : String(err || 'Pipeline request failed');
-        console.warn('ANNY Stream Notice:', errMessage);
+        console.warn('AKINWUMI Stream Notice:', errMessage);
         if (isBuildRequest) {
           setBuildFailureInfo((prev) =>
             prev || { error: errMessage || 'Project generation failed.', diagnostics: [] }
@@ -3250,7 +3250,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
 
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-bold text-white tracking-wide truncate max-w-[160px] sm:max-w-[260px]">
-                  {projectMetaState.name || 'ANNY Website Builder'}
+                  {projectMetaState.name || 'AKINWUMI Website Builder'}
                 </span>
                 <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
                   v{projectMetaState.version}
@@ -3378,7 +3378,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                   if (splitMessages.length === 0) {
                     return (
                       <div className="rounded-2xl border border-white/10 bg-[#0b0e29]/60 p-4 text-xs text-slate-400 leading-relaxed">
-                        Describe the website or application you want ANNY to build or update below.
+                        Describe the website or application you want AKINWUMI to build or update below.
                       </div>
                     );
                   }
@@ -3409,8 +3409,8 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                         </>
                       ) : (
                         <>
-                          <img src="/logo.png" className="w-5 h-5 object-contain mr-1" alt="Anny" />
-                          <span className="font-semibold animate-aios-shift text-white">Anny</span>
+                          <img src="/logo.png" className="w-5 h-5 object-contain mr-1" alt="Akinwumi" />
+                          <span className="font-semibold animate-aios-shift text-white">Akinwumi</span>
                           <span className="text-slate-500">{msg.timestamp || 'Just now'}</span>
                         </>
                       )}
@@ -3627,7 +3627,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                     <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
                       <span className="font-bold text-white flex items-center gap-1.5">
                         <Zap className="w-3.5 h-3.5 text-amber-400" />
-                        <span>ANNY Pro Tools</span>
+                        <span>AKINWUMI Pro Tools</span>
                       </span>
                       <button type="button" onClick={() => setActivePopover('none')} className="text-slate-400 hover:text-white cursor-pointer">
                         <X className="w-3.5 h-3.5" />
@@ -4222,7 +4222,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
         </div>
       ) : (
         /* ========================================================= */
-        /* 2. STANDARD FULL Anny WORKSPACE PAGE                    */
+        /* 2. STANDARD FULL Akinwumi WORKSPACE PAGE                    */
         /* ========================================================= */
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
           {/* TOP UNIFIED HEADER BAR (Clean Transparent Background) */}
@@ -4282,7 +4282,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={toggleVoice}
-                aria-label={isVoiceActive ? 'Mute ANNY voice output' : 'Enable ANNY voice output'}
+                aria-label={isVoiceActive ? 'Mute AKINWUMI voice output' : 'Enable AKINWUMI voice output'}
                 className={`p-2 rounded-xl transition-all cursor-pointer backdrop-blur-sm border ${
                   isVoiceActive
                     ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/60 shadow-[0_0_15px_rgba(0,240,255,0.4)] animate-pulse'
@@ -4290,7 +4290,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                     ? 'bg-slate-200 hover:bg-slate-300 border-slate-300 text-slate-700'
                     : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-400'
                 }`}
-                title={isVoiceActive ? "ANNY Voice Synthesizer: ENABLED (Click to Mute)" : "ANNY Voice Synthesizer: DISABLED (Click to Enable)"}
+                title={isVoiceActive ? "AKINWUMI Voice Synthesizer: ENABLED (Click to Mute)" : "AKINWUMI Voice Synthesizer: DISABLED (Click to Enable)"}
               >
                 {isVoiceActive ? (
                   <Volume2 className="w-3.5 h-3.5 text-cyan-400" />
@@ -4442,7 +4442,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                   <div className="relative group cursor-pointer flex items-center justify-center" onClick={() => handleSend('Build E-commerce Website')}>
                     <img
                       src="/logo.png"
-                      alt="Anny Logo"
+                      alt="Akinwumi Logo"
                       loading="eager"
                       fetchPriority="high"
                       decoding="sync"
@@ -4460,7 +4460,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                   {/* Title & Subtitle */}
                   <div className="space-y-1.5 max-w-2xl">
                     <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight font-heading pb-2 leading-relaxed inline-block overflow-visible animate-aios-shift drop-shadow-[0_0_12px_rgba(0,229,255,0.6)]">
-                      Anny
+                      Akinwumi
                     </h1>
                     <p className={`text-xs sm:text-sm lg:text-base font-medium tracking-wide ${themeMode === 'light' ? 'text-slate-700' : 'text-slate-300'}`}>
                       One AI. One Brain. Unlimited Applications.
@@ -4531,8 +4531,8 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                           </>
                         ) : (
                           <>
-                            <img src="/logo.png" className="w-5 h-5 object-contain mr-1" alt="Anny" />
-                            <span className="text-white font-semibold animate-aios-shift">Anny</span>
+                            <img src="/logo.png" className="w-5 h-5 object-contain mr-1" alt="Akinwumi" />
+                            <span className="text-white font-semibold animate-aios-shift">Akinwumi</span>
                             <span>• {msg.timestamp}</span>
                           </>
                         )}
@@ -4654,7 +4654,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                                 </div>
                                 <div>
                                   <h4 className="text-xs font-black text-white tracking-wide flex items-center gap-2">
-                                    <span>Anny Diffusion Neural Engine</span>
+                                    <span>Akinwumi Diffusion Neural Engine</span>
                                     <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[9px] font-mono border border-cyan-500/40 animate-pulse">
                                       1024x1024 4K
                                     </span>
@@ -4821,10 +4821,10 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                         exit={{ opacity: 0, y: 6 }}
                         className="self-start text-left font-sans select-none pt-2 pb-2 border-t border-white/5 w-full mt-2 mb-1"
                       >
-                        {/* Line 1: Anny • Running for Xs */}
+                        {/* Line 1: Akinwumi • Running for Xs */}
                         <div className="text-sm font-normal text-slate-300 flex items-center gap-1.5">
                           <span className="bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-400 bg-clip-text text-transparent font-bold tracking-tight animate-pulse">
-                            Anny
+                            Akinwumi
                           </span>
                           <span className="text-slate-400">•</span>
                           <span className="text-slate-400">Running for {elapsedSec}s</span>
@@ -4834,7 +4834,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                         <div className="flex items-center gap-2 mt-1">
                           <img
                             src="/logo.png"
-                            alt="Anny"
+                            alt="Akinwumi"
                             className="w-4 h-4 object-contain animate-spin-slow drop-shadow-[0_0_8px_rgba(34,211,238,0.8)]"
                           />
                           <span className="text-sm text-slate-400 font-sans tracking-wide">
@@ -4885,7 +4885,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="font-bold text-white flex items-center gap-2">
                     <Zap className="w-4 h-4 text-amber-400" />
-                    <span>ANNY Pro Tools</span>
+                    <span>AKINWUMI Pro Tools</span>
                   </span>
                   <button type="button" onClick={() => setActivePopover('none')} className="text-slate-400 hover:text-white cursor-pointer">
                     <X className="w-4 h-4" />
@@ -4941,8 +4941,8 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
                       { id: 'auto', label: 'Auto (Best Route)', desc: 'Smart local & cloud' },
-                      { id: 'gemini-4-hydrogen', label: 'ANNY Core (Pro)', desc: 'Deep architecture' },
-                      { id: 'gemini-3.1-flash-lite', label: 'ANNY Fast (Lite)', desc: 'Low-latency chat' },
+                      { id: 'gemini-4-hydrogen', label: 'AKINWUMI Core (Pro)', desc: 'Deep architecture' },
+                      { id: 'gemini-3.1-flash-lite', label: 'AKINWUMI Fast (Lite)', desc: 'Low-latency chat' },
                       { id: 'ollama', label: 'Local Sovereign', desc: 'Offline Ollama' },
                     ].map((m) => (
                       <button
@@ -5021,8 +5021,8 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
               <div className="mb-2 bg-[#0b102d]/98 backdrop-blur-xl border border-purple-500/40 rounded-2xl p-2.5 shadow-2xl z-40 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                 {[
                   { id: 'auto', label: 'Auto (Best Route)', desc: 'Smart local & cloud routing' },
-                  { id: 'gemini-4-hydrogen', label: 'ANNY Core (Pro)', desc: 'Deep architecture & vision' },
-                  { id: 'gemini-3.1-flash-lite', label: 'ANNY Fast (Lite)', desc: 'Low-latency coding & chat' },
+                  { id: 'gemini-4-hydrogen', label: 'AKINWUMI Core (Pro)', desc: 'Deep architecture & vision' },
+                  { id: 'gemini-3.1-flash-lite', label: 'AKINWUMI Fast (Lite)', desc: 'Low-latency coding & chat' },
                   { id: 'ollama', label: 'Local Sovereign (Ollama)', desc: 'Offline-capable local model' },
                 ].map((m) => (
                   <button
@@ -5054,7 +5054,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
               onSend={handleSend}
               onStop={handleStop}
               isWorking={isWorking}
-              placeholder="Ask Anny to build an app, architecture plan, broadcast workflow, or search..."
+              placeholder="Ask Akinwumi to build an app, architecture plan, broadcast workflow, or search..."
               variant="main"
               theme={themeMode}
               attachedFiles={attachedFiles}
@@ -5123,7 +5123,7 @@ export const AnnyWorkspace: React.FC<AnnyWorkspaceProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="text-xs sm:text-sm font-extrabold text-white tracking-wide truncate font-heading">
-                  {projectMetaState.name || activeProj?.id || 'ANNY Application'}
+                  {projectMetaState.name || activeProj?.id || 'AKINWUMI Application'}
                   {projectMetaState.version ? ` · v${projectMetaState.version}` : ''}
                 </span>
                 <span className="hidden md:inline-block px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
