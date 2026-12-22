@@ -3,7 +3,7 @@
 Review target: `feat/adaptive-multilaptop-runtime`  
 Review baseline: `754863a080ca1935623cc61e527759800e05a377`  
 Date: 2026-12-22  
-Status: **Findings recorded; tenant-boundary and transaction remediation remain open.**
+Status: **Memory isolation and owner-scoped PostgreSQL access implemented on the development branch; CI verification for the latest database changes is pending. Project lookup and transaction remediation remain open.**
 
 ## Scope
 
@@ -70,23 +70,39 @@ Reviewed the PostgreSQL abstraction, project persistence ownership checks, the m
 
 ## Remediation progress
 
-### Memory isolation — implementation committed; CI verification pending
+### Memory isolation — implementation committed; prior-head CI passed
 
-The development branch now partitions every in-memory memory tier by the currently authenticated Firebase UID. This includes working, session, project, long-term, fact, preference, negative-constraint, decision, experience, failure, success, procedural, environment, and keyword-index state. Scope selection occurs on every access, so switching authenticated identities selects a different set of maps. Unauthenticated local work receives a private per-engine scope rather than a shared `anonymous` scope.
+The development branch partitions every in-memory memory tier by the currently authenticated Firebase UID. This includes working, session, project, long-term, fact, preference, negative-constraint, decision, experience, failure, success, procedural, environment, and keyword-index state. Scope selection occurs on every access, so switching authenticated identities selects a different set of maps. Unauthenticated local work receives a private per-engine scope rather than a shared `anonymous` scope.
 
-The cloud-load path also checks that the same Firebase UID is still active after its asynchronous Firestore read completes; if the identity changed while the request was in flight, the result is discarded rather than merged into the newly active user's memory.
+The cloud-load path checks that the same Firebase UID is still active after its asynchronous Firestore read completes; if the identity changed while the request was in flight, the result is discarded rather than merged into the newly active user's memory.
 
-A regression test now switches between two test identities and checks the memory tiers for cross-user visibility, then verifies that each identity can still access its own state. A second test checks that unauthenticated local memory is isolated between engine instances. The root `npm test` script now includes the core test directory.
+Regression tests cover two authenticated identities and isolated unauthenticated local scopes. The root `npm test` script includes the core test directory. The updated PR head `7133a0c` passed the Node unit suite, TypeScript type-check, production build, S3 integration, Windows and Ubuntu hardware checks, CodeQL, dependency audit, and source inventory. The macOS job was still queued at the time of the next database changes.
 
-**Verification status:** source and test files are committed, but no CI run or local test execution is currently available for the latest commit. Do not yet mark this remediation as fully verified. The existing process-local memory is isolated by identity in this engine; this does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
+### PostgreSQL tenant-scoped access — implementation committed; latest CI pending
+
+The repository now provides `findByIdForOwner`, `listForOwner`, and `deleteForOwner` for private `memory_items` and `studio_records`. Durable queries put `owner_user_id` (and memory scope where applicable) directly in SQL before rows are returned. The previous unscoped `findById`, `query`, and `delete` methods now fail closed for these private tables. A separate `listAllForAdmin` method requires an explicit administrator authorization flag.
+
+Private memory and studio inserts now reject missing or `anonymous` owners. Memory scope/owner defaults are removed from the schema bootstrap. Insert IDs use cryptographic UUIDs, and create operations no longer use `ON CONFLICT DO UPDATE` to overwrite existing rows.
+
+Call sites were migrated: learning-memory retrieval and deletion use owner-scoped APIs; the studio-record API uses owner-scoped listing for normal users and the explicit admin method for administrators; specialist pipeline traces are not persisted unless a server-verified authenticated user ID is present in the canonical execution context.
+
+Regression tests were added for owner predicates in SQL, scoped lists/deletes, explicit admin listing, rejected unscoped access, rejected anonymous inserts, and create-only UUID inserts. These tests and code changes are committed, but **CI for the latest database commits is pending**. Existing anonymous rows are not automatically reassigned or deleted; they remain inaccessible through owner-scoped user APIs and require a separate reviewed migration policy.
+
+### Remaining open issues
+
+- `ProjectPersistenceService.getProjectById()` still performs an unscoped project-ID lookup. Its user-facing callers need an owner-scoped lookup API and call-site migration before this is considered closed.
+- `PostgresPlatform.transaction(callback)` still does not pass the checked-out transaction client into the callback. The generic repository calls inside a callback can therefore execute outside the transaction. This API remains unchanged pending a complete caller audit and transaction-scoped repository design.
+- Generic audit-log IDs still use non-cryptographic randomness.
+- A real PostgreSQL integration test is still required for cross-tenant access, transaction rollback/commit, and concurrent write behavior. The S3 integration job does not test PostgreSQL.
+- Existing process-local memory isolation does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
 
 ## Remediation order
 
-1. Fix singleton memory isolation and add cross-user regression tests.
-2. Introduce SQL-enforced owner-scoped repository operations; migrate private memory/studio callers.
-3. Correct transaction semantics with a transaction-scoped repository and real PostgreSQL rollback/commit tests.
-4. Change insert IDs and conflict behavior; remove implicit anonymous ownership.
-5. Complete project/preview read-callsite audit and owner-scoped API migration.
+1. Keep memory identity isolation verified across authenticated identity switches and sign-out/sign-in transitions.
+2. Complete the owner-scoped PostgreSQL access migration and verify it in CI plus real PostgreSQL integration tests.
+3. Add owner-scoped project and preview-session read APIs; audit every caller.
+4. Correct transaction semantics with a transaction-scoped repository and real PostgreSQL rollback/commit tests.
+5. Change audit-log IDs to cryptographic IDs and define a safe disposition for pre-existing anonymous rows.
 
 ## Verification still required
 
