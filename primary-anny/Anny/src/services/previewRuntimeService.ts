@@ -865,7 +865,11 @@ export class PreviewRuntimeService {
       return session;
     } catch (err: any) {
       const msg = String(err?.message || 'PREVIEW_BUNDLE_FAILED');
-      if (msg === 'FORBIDDEN_PREVIEW_OWNERSHIP' || msg === 'FORBIDDEN_PROJECT_OWNERSHIP') {
+      if (
+        msg === 'FORBIDDEN_PREVIEW_OWNERSHIP' ||
+        msg === 'FORBIDDEN_PROJECT_OWNERSHIP' ||
+        msg === 'PREVIEW_SESSION_CONCURRENT_MODIFICATION'
+      ) {
         throw new Error(msg);
       }
       await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'ERROR', msg);
