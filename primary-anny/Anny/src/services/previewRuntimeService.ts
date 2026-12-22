@@ -239,7 +239,7 @@ export class PreviewRuntimeService {
     'previewId' | 'projectId' | 'ownerUserId' | 'version' | 'capabilityExpiresAt'
   >): string {
     const secret = this.getCapabilitySecret();
-    return derivePreviewCapabilityToken(secret, session);
+    return derivePreviewCapabilityToken(secret, { ...session, capabilityExpiresAt: String(session.capabilityExpiresAt || '') });
   }
 
   private restoreSession(record: PersistedPreviewSession): PreviewSessionRecord {
