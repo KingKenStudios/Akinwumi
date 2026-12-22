@@ -59,8 +59,22 @@ jobs:
         run: python -m unittest discover -s primary-anny/Anny/core -p 'test_adaptive_runtime.py' -v
 
   verify:
-    name: Node 22 npm install, unit tests, type-check, and production build
+    name: Node 22 npm install, unit tests, PostgreSQL integration, type-check, and production build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: akinwumi_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d akinwumi_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -97,6 +111,11 @@ jobs:
 
       - name: Run unit, vision, creative, auth, storage, and upload policy tests
         run: npm test
+
+      - name: Run live PostgreSQL tenant and transaction integration tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/akinwumi_test
+        run: npx tsx --test primary-anny/Anny/src/services/postgresTenantIntegration.test.ts
 
       - name: TypeScript type-check
         run: npm run lint
