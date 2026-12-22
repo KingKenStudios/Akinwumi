@@ -24,7 +24,7 @@ const DEFAULT_SETTINGS = {
   temperature: 0.7,
   maxTokens: 8192,
   systemPrompt:
-    'You are Anny, the flagship AI intelligence owned by Akinwumi Kehinde / Akinwumi Group for the AIOS ecosystem. You specialize in generating full-stack software, creative media, engineering analysis, and honest operational guidance.',
+    'You are Akinwumi, the flagship AI intelligence owned by Akinwumi Kehinde / Akinwumi Group for the AIOS ecosystem. You specialize in generating full-stack software, creative media, engineering analysis, and honest operational guidance.',
 };
 
 const VoiceSettingsSection: React.FC = () => {
@@ -39,9 +39,9 @@ const VoiceSettingsSection: React.FC = () => {
       <div className="flex items-center gap-2.5 border-b border-white/10 pb-4">
         <Sparkles className="w-5 h-5 text-cyan-400" />
         <div>
-          <h2 className="text-base font-bold text-white">ANNY Voice</h2>
+          <h2 className="text-base font-bold text-white">Akinwumi Voice</h2>
           <p className="text-[11px] text-slate-500 mt-1">
-            Your selected ANNY voice is used everywhere, including automatic responses and the speaker button. Female is the default.
+            Your selected Akinwumi voice is used everywhere, including automatic responses and the speaker button. Female is the default.
           </p>
         </div>
       </div>
