@@ -12,6 +12,8 @@ import subprocess
 import psutil
 import requests
 import ollama
+
+from core.adaptive_runtime import AdaptiveRuntimeProfiler, MODEL_CATALOG
 from typing import Generator, List, Dict, Any, Optional, Union
 
 class OllamaManager:
@@ -64,38 +66,70 @@ class OllamaManager:
         except:
             return False
 
-    def pull_model(self, model_name: str) -> bool:
+    def pull_model(self, model_name: str, *, allow_download: bool = False) -> bool:
         """
-        Synchronizes a specific model from the neural library.
-        Includes retry logic for unstable links.
+        Download a model only after an explicit caller opt-in.
+        Normal inference never invokes this method automatically.
         """
-        self.logger.info(f"Status: Synchronizing model {model_name}...")
-        retries = 3
-        for attempt in range(retries):
-            try:
-                ollama.pull(model_name)
-                self.logger.info(f"Status: Model {model_name} successfully linked.")
-                return True
-            except Exception as e:
-                self.logger.warning(f"Warning: Pull failed. Retrying... ({attempt+1}/{retries})")
-                time.sleep(5)
-        return False
-
-    def is_model_available(self, model_name: str) -> bool:
-        """Checks if the neural matrix is present in local vault."""
+        if not allow_download:
+            raise RuntimeError(
+                "MODEL_DOWNLOAD_DISABLED: pass allow_download=True only when you explicitly want to download this model."
+            )
+        self.logger.info(f"Status: Explicitly downloading model {model_name}...")
         try:
-            models = ollama.list()
-            return any(m['name'].split(':')[0] == model_name.split(':')[0] for m in models['models'])
-        except:
+            ollama.pull(model_name)
+            self.logger.info(f"Status: Model {model_name} successfully installed.")
+            return True
+        except Exception as e:
+            self.logger.error(f"Model download failed: {e}")
             return False
 
+    def is_model_available(self, model_name: str) -> bool:
+        """Checks whether the model is already present in the local Ollama vault."""
+        try:
+            models = ollama.list()
+            items = models.get('models', []) if isinstance(models, dict) else getattr(models, 'models', [])
+            for item in items:
+                if isinstance(item, dict):
+                    name = item.get('name') or item.get('model') or ''
+                else:
+                    name = getattr(item, 'name', None) or getattr(item, 'model', None) or ''
+                if str(name).split(':')[0] == model_name.split(':')[0]:
+                    return True
+            return False
+        except Exception:
+            return False
+
+    def _required_model_ram_gb(self, model_name: str) -> float:
+        """Use the most conservative matching catalog estimate for ambiguous tags."""
+        exact = [item['ram_gb'] for item in MODEL_CATALOG if item['id'] == model_name]
+        if exact:
+            return float(exact[0])
+        base = model_name.split(':')[0]
+        matches = [item['ram_gb'] for item in MODEL_CATALOG if item['id'].split(':')[0] == base]
+        return float(max(matches)) if matches else 8.0
+
+    def _model_fits_current_hardware(self, model_name: str) -> bool:
+        profile = AdaptiveRuntimeProfiler().get_profile()
+        budget = profile['resource_budget']['usable_ram_budget_gb']
+        return budget >= self._required_model_ram_gb(model_name)
+
     def run_prompt(self, prompt: str, model: Optional[str] = None, system: str = "") -> str:
-        """
-        Executes synchronous inference with strict timeout handling.
-        """
+        """Run inference only with an already-installed model that fits safe RAM."""
         target_model = model or self.default_model
         if not self.is_model_available(target_model):
-            self.pull_model(target_model)
+            return (
+                f"OFFLINE_UNAVAILABLE: Model '{target_model}' is not installed locally. "
+                "Install or transfer a model explicitly; Akinwumi will not download it automatically."
+            )
+        if not self._model_fits_current_hardware(target_model):
+            required = self._required_model_ram_gb(target_model)
+            profile = AdaptiveRuntimeProfiler().get_profile()
+            budget = profile['resource_budget']['usable_ram_budget_gb']
+            return (
+                f"RESOURCE_LIMIT: Model '{target_model}' needs an estimated {required:.1f} GB, "
+                f"but the current safe RAM budget is {budget:.1f} GB."
+            )
 
         try:
             response = ollama.generate(
@@ -104,22 +138,30 @@ class OllamaManager:
                 system=system,
                 options={"temperature": 0.7}
             )
-            return response['response']
+            content = response.get('response', '') if isinstance(response, dict) else getattr(response, 'response', '')
+            return str(content)
         except Exception as e:
             self.logger.error(f"Error: Inference failed. {str(e)}")
             return f"[NEURAL_ERROR] Local brain lost. {str(e)}"
 
     def stream_response(self, prompt: str, model: Optional[str] = None) -> Generator[str, None, None]:
-        """
-        Streams neural response for low-latency feedback.
-        """
+        """Stream only from an installed local model that fits the current RAM budget."""
         target_model = model or self.default_model
+        if not self.is_model_available(target_model):
+            yield f"OFFLINE_UNAVAILABLE: Model '{target_model}' is not installed locally."
+            return
+        if not self._model_fits_current_hardware(target_model):
+            yield f"RESOURCE_LIMIT: Model '{target_model}' exceeds this device's safe RAM budget."
+            return
         try:
             stream = ollama.generate(model=target_model, prompt=prompt, stream=True)
             for chunk in stream:
-                yield chunk['response']
+                if isinstance(chunk, dict):
+                    yield str(chunk.get('response', ''))
+                else:
+                    yield str(getattr(chunk, 'response', ''))
         except Exception as e:
-            yield f"\n[CRITICAL] Stream fragmented: {str(e)}"
+            yield f"\n[LOCAL_INFERENCE_ERROR] Stream failed: {str(e)}"
 
     def get_system_load(self) -> Dict[str, float]:
         """Telemetry for resource monitoring."""
