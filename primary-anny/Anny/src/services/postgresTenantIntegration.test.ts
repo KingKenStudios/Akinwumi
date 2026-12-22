@@ -203,3 +203,61 @@ test('live PostgreSQL isolates overlapping transactions on separate connections'
     await adminPool.end();
   }
 });
+
+test('live PostgreSQL migrates legacy preview capability expiry and stopped-session revocation', {
+  skip: !process.env.DATABASE_URL
+}, async () => {
+  const adminPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const schema = `akinwumi_preview_migration_${randomUUID().replace(/-/g, '')}`;
+  let scopedPool: any;
+  try {
+    await adminPool.query(`CREATE SCHEMA "${schema}"`);
+    scopedPool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      options: `-c search_path=${schema}`
+    });
+    await scopedPool.query(`
+      CREATE TABLE anny_preview_sessions (
+        preview_id VARCHAR(80) PRIMARY KEY,
+        project_id VARCHAR(128) NOT NULL UNIQUE,
+        owner_user_id VARCHAR(160) NOT NULL,
+        name VARCHAR(160) NOT NULL,
+        version INTEGER NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        runtime_mode VARCHAR(64) NOT NULL,
+        entry_file VARCHAR(260) NOT NULL,
+        last_error TEXT,
+        started_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+      INSERT INTO anny_preview_sessions
+        (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, started_at, updated_at)
+      VALUES
+        ('prev_aaaaaaaaaaaaaaaa', 'legacy-active', 'tenant-a', 'Legacy active', 1, 'RUNNING', 'ISOLATED_OPQ_ORIGIN_SANDBOX', '/src/App.tsx', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '2 hours'),
+        ('prev_bbbbbbbbbbbbbbbb', 'legacy-stopped', 'tenant-a', 'Legacy stopped', 1, 'STOPPED', 'ISOLATED_OPQ_ORIGIN_SANDBOX', '/src/App.tsx', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days');
+    `);
+    const projectStore = Object.create(ProjectPersistenceService.prototype) as any;
+    projectStore.pool = scopedPool;
+    projectStore.pgSchemaReady = false;
+    projectStore.previewSessions = new Map();
+    projectStore.records = new Map();
+    assert.equal(await projectStore.ensurePgSchema(), true);
+
+    const rows = await scopedPool.query(
+      'SELECT preview_id, status, capability_expires_at, capability_revoked_at FROM anny_preview_sessions ORDER BY preview_id'
+    );
+    assert.equal(rows.rows.length, 2);
+    const active = rows.rows[0];
+    const stopped = rows.rows[1];
+    assert.equal(active.status, 'RUNNING');
+    assert.equal(active.capability_revoked_at, null);
+    assert.ok(Math.abs(Date.parse(active.capability_expires_at) - (Date.now() - 2 * 60 * 60 * 1000 + 24 * 60 * 60 * 1000)) < 60_000);
+    assert.equal(stopped.status, 'STOPPED');
+    assert.ok(stopped.capability_revoked_at);
+    assert.ok(stopped.capability_expires_at);
+  } finally {
+    if (scopedPool) await scopedPool.end();
+    await adminPool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await adminPool.end();
+  }
+});
