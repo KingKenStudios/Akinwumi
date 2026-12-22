@@ -115,6 +115,11 @@ function refreshAdaptiveHostHardwareSnapshot() {
 }
 refreshAdaptiveHostHardwareSnapshot();
 
+function isStrictLocalExecutionPolicy(policy: { mode: string; allowCloudFallbackInLocalFirst?: boolean }): boolean {
+  return isStrictLocalExecutionPolicy(policy) ||
+    (policy.mode === 'LOCAL_FIRST' && policy.allowCloudFallbackInLocalFirst !== true);
+}
+
 
 // Persist local development signing secrets across dev server restarts so existing
 // browser sessions do not lose ownership of their projects after a server reload.
@@ -1231,7 +1236,7 @@ async function startServer() {
         const materialized = await materializeWebsiteMediaAssets(synthesizedFiles, {
           ownerUserId: verifiedUserId,
           ownerOrgId: req.authUser?.companyId || 'personal',
-          offlineOnly: providerRegistryService.getExecutionPolicy().mode === 'OFFLINE_ONLY',
+          offlineOnly: isStrictLocalExecutionPolicy(providerRegistryService.getExecutionPolicy()),
           onProgress: (message) => updateLivePipelineProgress(reqExecId, verifiedUserId, {
             stage: 'generating', message, progressPct: 84, status: 'running',
           }),
@@ -2697,7 +2702,7 @@ async function startServer() {
   app.get("/api/router/health", requireAuth(), async (_req, res) => {
     try {
       const policy = providerRegistryService.getExecutionPolicy();
-      if (policy.mode === 'OFFLINE_ONLY') {
+      if (isStrictLocalExecutionPolicy(policy)) {
         const audit = await providerRegistryService.auditAndRefreshHealth();
         return res.json({
           mode: policy.mode,
@@ -2739,7 +2744,7 @@ async function startServer() {
     }
     try {
       const policy = providerRegistryService.getExecutionPolicy();
-      if (policy.mode === 'OFFLINE_ONLY') {
+      if (isStrictLocalExecutionPolicy(policy)) {
         if (provider && provider !== 'ollama') {
           return res.status(503).json({ error: `OFFLINE_UNAVAILABLE: Provider "${provider}" is disabled in OFFLINE_ONLY mode.` });
         }
@@ -2792,7 +2797,7 @@ async function startServer() {
   app.get("/api/creative/providers", requireAuth(), (_req, res) => {
     const execPolicy = providerRegistryService.getExecutionPolicy();
     const providers = creativeGenerationService.getCreativeProviders().map((p) => {
-      if (execPolicy.mode === 'OFFLINE_ONLY' && !p.offlineCapable) {
+      if (isStrictLocalExecutionPolicy(execPolicy) && !p.offlineCapable) {
         return {
           ...p,
           configured: false,
@@ -2817,7 +2822,7 @@ async function startServer() {
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
     const providerPreference =
-      execPolicy.mode === 'OFFLINE_ONLY' ? 'local-vector-svg' : body.providerPreference || 'auto';
+      isStrictLocalExecutionPolicy(execPolicy) ? 'local-vector-svg' : body.providerPreference || 'auto';
     const requestedCount =
       typeof body.count === 'number' && Number.isFinite(body.count)
         ? Math.min(4, Math.max(1, Math.floor(body.count)))
@@ -2892,7 +2897,7 @@ async function startServer() {
         aspectRatio: body.aspectRatio === '9:16' ? '9:16' : '16:9',
         durationSeconds: Number(body.durationSeconds) || 8,
         resolution: body.resolution === '1080p' ? '1080p' : '720p',
-        providerOverride: execPolicy.mode === 'OFFLINE_ONLY' ? 'offline' : 'auto',
+        providerOverride: isStrictLocalExecutionPolicy(execPolicy) ? 'offline' : 'auto',
       });
       return res.json({ success: true, status: 'STORYBOARD_PLAN_ONLY', plan });
     } catch (err: any) {
@@ -2925,7 +2930,7 @@ async function startServer() {
         parentJobId: typeof body.parentJobId === 'string' ? body.parentJobId : undefined,
         previousInteractionId: typeof body.previousInteractionId === 'string' ? body.previousInteractionId : undefined,
         planOnly: Boolean(body.planOnly),
-        providerOverride: execPolicy.mode === 'OFFLINE_ONLY' ? 'offline' : 'auto',
+        providerOverride: isStrictLocalExecutionPolicy(execPolicy) ? 'offline' : 'auto',
         ownerUserId: req.authUser?.uid || req.user?.userId || req.user?.id || 'anonymous',
         ownerOrgId: req.authUser?.companyId || 'personal',
       });
@@ -3010,7 +3015,7 @@ async function startServer() {
         ? rawType
         : 'MUSIC';
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY' && audioType === 'VOICE') {
+    if (isStrictLocalExecutionPolicy(execPolicy) && audioType === 'VOICE') {
       return res.status(503).json({
         success: false,
         provider: 'offline',
@@ -3022,7 +3027,7 @@ async function startServer() {
     const ownerUserId = req.authUser?.uid || req.user?.userId || req.user?.id || 'anonymous';
     const ownerOrgId = req.authUser?.companyId || 'personal';
     const requestedMode =
-      execPolicy.mode === 'OFFLINE_ONLY'
+      isStrictLocalExecutionPolicy(execPolicy)
         ? 'offline'
         : body.mode === 'cloud' || body.mode === 'offline' || body.mode === 'auto'
           ? body.mode
@@ -3072,7 +3077,7 @@ async function startServer() {
       const result = await creativeGenerationService.generateCreativeImage({
         prompt,
         aspectRatio,
-        providerPreference: execPolicy.mode === 'OFFLINE_ONLY' ? 'local-vector-svg' : 'auto',
+        providerPreference: isStrictLocalExecutionPolicy(execPolicy) ? 'local-vector-svg' : 'auto',
         referenceImages,
         previousLogoPlan,
         activeContext,
@@ -3144,7 +3149,7 @@ async function startServer() {
     const ollamaHealthy = Boolean(
       ollamaProvider && (ollamaProvider.healthStatus === 'HEALTHY' || ollamaProvider.healthStatus === 'CONNECTED')
     );
-    const isOfflineOnly = execPolicy.mode === 'OFFLINE_ONLY';
+    const isOfflineOnly = isStrictLocalExecutionPolicy(execPolicy);
     const limitations: string[] = [];
     if (isOfflineOnly) {
       limitations.push('Server execution policy is OFFLINE_ONLY; cloud live vision is disabled.');
@@ -3187,7 +3192,7 @@ async function startServer() {
     const wantStructured = Boolean(structured);
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       try {
         const localRes = await aiProviderPlatform.chat(
           [
@@ -3341,7 +3346,7 @@ async function startServer() {
     }
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       return res.status(503).json({
         error: "OFFLINE_ONLY mode active and no local STT service (LOCAL_STT_URL / WHISPER_CPP_URL / whisper-cli) is configured.",
       });
@@ -3511,7 +3516,7 @@ async function startServer() {
     }
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       return res.status(503).json({ error: "OFFLINE_ONLY mode active: live web search is disabled." });
     }
 
@@ -3597,7 +3602,7 @@ async function startServer() {
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
     try {
-      if (execPolicy.mode === 'OFFLINE_ONLY') {
+      if (isStrictLocalExecutionPolicy(execPolicy)) {
         const localResult = await aiProviderPlatform.chat(
           [
             {
@@ -3980,7 +3985,7 @@ async function startServer() {
       let translatedMasked = protectedResult.maskedText;
       let strategy = 'CODE_PRESERVING_DIRECT_NEURAL';
 
-      if (execPolicy.mode === 'OFFLINE_ONLY') {
+      if (isStrictLocalExecutionPolicy(execPolicy)) {
         const localResult = await aiProviderPlatform.chat(
           [
             {
@@ -4435,7 +4440,7 @@ async function startServer() {
     };
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       try {
         const localMessages: any[] = [];
         if (Array.isArray(history)) {
