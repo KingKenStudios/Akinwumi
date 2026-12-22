@@ -227,17 +227,21 @@ describe('PostgreSQL refresh-session identity binding', () => {
     refreshExpiresAt: Date.now() + 3_600_000
   };
 
-  test('rejects a replacement whose identity differs from the consumed refresh session', async () => {
-    const fixture = createRotationPlatform();
-    const result = await fixture.platform.rotateAuthSession('c'.repeat(64), {
-      ...replacement,
-      userId: 'tenant-b'
-    });
-    assert.equal(result, false);
-    assert.match(fixture.statements[1].sql, /RETURNING user_id, username, role/);
-    assert.equal(fixture.statements.some(entry => /INSERT INTO auth_sessions/i.test(entry.sql)), false);
-    assert.equal(fixture.statements.at(-1)?.sql, 'ROLLBACK');
-    assert.equal(fixture.wasReleased(), true);
+  test('rejects a replacement whose user, username, or role differs from the consumed session', async () => {
+    const mismatches = [
+      { ...replacement, userId: 'tenant-b' },
+      { ...replacement, username: 'b@example.test' },
+      { ...replacement, role: 'SOVEREIGN_ADMIN' }
+    ];
+    for (const candidate of mismatches) {
+      const fixture = createRotationPlatform();
+      const result = await fixture.platform.rotateAuthSession('c'.repeat(64), candidate);
+      assert.equal(result, false);
+      assert.match(fixture.statements[1].sql, /RETURNING user_id, username, role/);
+      assert.equal(fixture.statements.some(entry => /INSERT INTO auth_sessions/i.test(entry.sql)), false);
+      assert.equal(fixture.statements[fixture.statements.length - 1]?.sql, 'ROLLBACK');
+      assert.equal(fixture.wasReleased(), true);
+    }
   });
 
   test('commits a replacement only when user, username, and role match', async () => {
