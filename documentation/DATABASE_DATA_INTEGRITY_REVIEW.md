@@ -94,9 +94,14 @@ The transaction callback now receives a `PostgresTransactionClient` whose `query
 
 **Verification still required:** add a real PostgreSQL integration test that verifies multi-statement rollback, commit visibility, and concurrent transaction behavior. The current unit tests use a fake client and do not prove actual PostgreSQL semantics.
 
+### Project lookup — request-facing paths now use owner-scoped APIs; preview-session review remains
+
+The persistence service now exposes `getProjectByIdForOwner` with `project_id` and `owner_user_id` in the SQL predicate, plus `getProjectByIdForAdmin` which requires an explicit administrator authorization flag. The legacy unscoped `getProjectById` helper is now private to the persistence service; request-facing server and preview-runtime paths use the scoped APIs. Internal upsert, preview-session, file-update, and delete operations retain an internal lookup followed by explicit owner/admin checks before returning or mutating data. Regression tests cover cross-tenant cache isolation, SQL owner filtering, and admin gating.
+
+**Remaining review:** preview-session lookup methods keyed only by preview/project ID should be checked against every caller to ensure a server-side owner or capability authorization is always enforced.
+
 ### Remaining open issues
 
-- `ProjectPersistenceService.getProjectById()` still performs an unscoped project-ID lookup. Its user-facing callers need an owner-scoped lookup API and call-site migration before this is considered closed.
 - Generic audit-log IDs still use non-cryptographic randomness.
 - A real PostgreSQL integration test is still required for cross-tenant access, transaction rollback/commit, and concurrent write behavior. The S3 integration job does not test PostgreSQL.
 - Existing process-local memory isolation does not replace server-side authorization, Firestore security rules, or SQL tenant predicates.
@@ -105,7 +110,7 @@ The transaction callback now receives a `PostgresTransactionClient` whose `query
 
 1. Keep memory identity isolation verified across authenticated identity switches and sign-out/sign-in transitions.
 2. Complete the owner-scoped PostgreSQL access migration and verify it in CI plus real PostgreSQL integration tests.
-3. Add owner-scoped project and preview-session read APIs; audit every caller.
+3. Complete preview-session read authorization review and test all user-facing callers.
 4. Verify the transaction-client API against a real PostgreSQL service and add concurrent transaction tests.
 5. Change audit-log IDs to cryptographic IDs and define a safe disposition for pre-existing anonymous rows.
 
