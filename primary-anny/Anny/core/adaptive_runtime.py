@@ -30,12 +30,12 @@ class HardwareSnapshot:
 # Conservative approximate working-set budgets for quantized local models.
 # These are planning estimates, not promises about tokens/sec or compatibility.
 MODEL_CATALOG = (
-    {"id": "tinyllama:1.1b", "ram_gb": 1.8, "vram_gb": 0.0, "class": "light"},
-    {"id": "llama3.2:1b", "ram_gb": 2.5, "vram_gb": 0.0, "class": "light"},
-    {"id": "llama3.2:3b", "ram_gb": 4.5, "vram_gb": 0.0, "class": "balanced"},
-    {"id": "qwen2.5:7b", "ram_gb": 8.5, "vram_gb": 6.0, "class": "advanced"},
-    {"id": "qwen2.5:14b", "ram_gb": 16.0, "vram_gb": 12.0, "class": "advanced"},
-    {"id": "qwen2.5:32b", "ram_gb": 28.0, "vram_gb": 24.0, "class": "workstation"},
+    {"id": "tinyllama:1.1b", "ram_gb": 2.8, "vram_gb": 0.0, "class": "light"},
+    {"id": "llama3.2:1b", "ram_gb": 2.7, "vram_gb": 0.0, "class": "light"},
+    {"id": "llama3.2:3b", "ram_gb": 4.8, "vram_gb": 0.0, "class": "balanced"},
+    {"id": "qwen2.5:7b", "ram_gb": 9.2, "vram_gb": 6.0, "class": "advanced"},
+    {"id": "qwen2.5:14b", "ram_gb": 16.9, "vram_gb": 12.0, "class": "advanced"},
+    {"id": "qwen2.5:32b", "ram_gb": 36.7, "vram_gb": 24.0, "class": "workstation"},
 )
 
 
