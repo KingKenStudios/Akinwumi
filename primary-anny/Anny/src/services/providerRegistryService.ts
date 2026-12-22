@@ -7,7 +7,8 @@
 import axios from 'axios';
 import { envConfigService } from './envConfigService';
 import { isOllamaChatModel, ollamaDiscoveryService, type OllamaDiscoveryResult } from './ollamaService';
-import { CapabilityType } from './enterpriseModelRouter';
+import type { CapabilityType } from './enterpriseModelRouter';
+import { DEFAULT_EXECUTION_MODE, resolveExecutionMode, type ExecutionMode } from './executionMode';
 
 export type AIProviderId = 
   | 'gemini' 
@@ -24,8 +25,6 @@ export type AIProviderId =
   | 'fireworks'
   | 'pollinations-flux'
   | 'ollama';
-
-export type ExecutionMode = 'LOCAL_FIRST' | 'OFFLINE_ONLY' | 'ONLINE' | 'AUTO';
 
 export interface ExecutionPolicy {
   mode: ExecutionMode;
@@ -86,16 +85,14 @@ export class ProviderRegistryService {
   private static instance: ProviderRegistryService;
   // Offline is the safe default: cloud providers are never contacted unless
   // the operator explicitly changes the execution mode.
-  private currentMode: ExecutionMode = 'OFFLINE_ONLY';
+  private currentMode: ExecutionMode = DEFAULT_EXECUTION_MODE;
   private allowCloudFallbackInLocalFirst: boolean = false;
   private providerRegistry: Map<AIProviderId, ProviderDefinition> = new Map();
   private modelRegistry: Map<string, ModelDefinition> = new Map();
 
   private constructor() {
     const envMode = typeof process !== 'undefined' ? process.env?.ANNY_EXECUTION_MODE : undefined;
-    if (envMode === 'OFFLINE_ONLY' || envMode === 'LOCAL_FIRST' || envMode === 'ONLINE' || envMode === 'AUTO') {
-      this.currentMode = envMode;
-    }
+    this.currentMode = resolveExecutionMode(envMode);
     this.allowCloudFallbackInLocalFirst =
       typeof process !== 'undefined' && process.env?.ANNY_LOCAL_FIRST_CLOUD_FALLBACK === 'true';
     this.initializeDefaults();
