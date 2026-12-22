@@ -48,7 +48,7 @@ The Python adaptive profiler and TypeScript router are separate runtime entry po
 - Model IDs and RAM estimates require verification against the supported Ollama/model-runtime versions and actual quantized files.
 - The first automated tests exercise injected hardware profiles. They do not replace physical testing on low-, mid- and high-spec laptops.
 - The app's other Python and TypeScript inference paths still need a complete audit to ensure every route obeys the same offline policy.
-- OS-level outbound-network isolation, model installation UX, storage-volume selection, Windows/macOS/Linux packaging, and real inference benchmarks remain follow-up work. OFFLINE_ONLY blocks cloud inference and online provider probes in the app; it is not a firewall and does not prevent unrelated operating-system or application components from using the network.
+- Remote worker dispatch is blocked in OFFLINE_ONLY and strict LOCAL_FIRST modes. The OS-level outbound-network firewall/isolation layer, model installation UX, storage-volume selection, Windows/macOS/Linux packaging, and real inference benchmarks remain follow-up work. OFFLINE_ONLY blocks cloud inference and online provider probes in the app; it is not a firewall and does not prevent unrelated operating-system or application components from using the network.
 
 ## Offline capability boundaries
 
