@@ -17,5 +17,5 @@ test('local audit reads expose only events belonging to the requesting user', as
   assert.ok(!aLogs.some(entry => entry.userId === userB));
 
   assert.throws(() => service.getRecentLocalLogsForUser('   '), /AUDIT_OWNER_SCOPE_REQUIRED/);
-  assert.throws(() => service.getRecentLocalLogsForUser('bad\\u0000user'), /AUDIT_OWNER_SCOPE_REQUIRED/);
+  assert.throws(() => service.getRecentLocalLogsForUser('bad\u0000user'), /AUDIT_OWNER_SCOPE_REQUIRED/);
 });
