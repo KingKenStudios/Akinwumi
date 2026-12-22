@@ -40,6 +40,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run adaptive multi-laptop runtime tests
+        run: python -m unittest discover -s primary-anny/Anny/core -p 'test_*.py' -v
+
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
