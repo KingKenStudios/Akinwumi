@@ -151,7 +151,7 @@ export class OllamaDiscoveryService {
       chatModels: [],
       inferenceTestPassed: false,
       latencyMs: 0,
-      error: 'Ollama endpoint unreachable at candidate URLs. Set OLLAMA_BASE_URL to the remote/LAN Ollama IP if running outside the local host.'
+      error: 'Ollama endpoint unreachable on loopback. Remote/LAN Ollama endpoints are blocked by default; set ANNY_ALLOW_REMOTE_OLLAMA=true only for an explicitly trusted host.'
     };
     this.lastDiscoveryAt = Date.now();
     return this.lastDiscovery;
