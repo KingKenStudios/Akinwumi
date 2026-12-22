@@ -63,6 +63,15 @@ OFFLINE_ONLY prevents cloud inference; it does not magically provide a local mod
 
 Unavailable local capabilities return an explicit unavailable/error status. They must not be described as completed media generation.
 
+Install the minimal Python helper runtime on a device when using the Python diagnostics/orchestrator:
+
+```bash
+python -m pip install -r primary-anny/Anny/requirements-runtime.txt
+python primary-anny/Anny/core/adaptive_runtime.py
+```
+
+This installs only local hardware/inference client dependencies. It does not download an LLM, enable a cloud provider, or require a cloud account. The main TypeScript server also reads host RAM/CPU through Node's built-in `os` module.
+
 ## Verification
 
 Run from the repository root:
