@@ -171,6 +171,8 @@ export interface OllamaResponse {
  * Checks if local Ollama instance is reachable
  */
 export async function checkOllama(host: string = "http://localhost:11434"): Promise<boolean> {
+  const allowRemote = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_REMOTE_OLLAMA === 'true';
+  if (!allowRemote && !isLocalOllamaEndpoint(host)) return false;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 2000); // 2s timeout
 
@@ -197,6 +199,10 @@ export async function* chatOllamaStream(
   systemPrompt?: string,
   host: string = "http://localhost:11434"
 ) {
+  const allowRemote = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_REMOTE_OLLAMA === 'true';
+  if (!allowRemote && !isLocalOllamaEndpoint(host)) {
+    throw new Error('OFFLINE_UNAVAILABLE: Remote Ollama endpoints are blocked by default.');
+  }
   const payload = {
     model: model,
     prompt: prompt,
