@@ -51,8 +51,15 @@ class AIRouter:
         adaptive = self.profile.get("adaptive_runtime", self.profile)
         eligible_ids = adaptive.get("local_inference", {}).get("eligible_models")
         if isinstance(eligible_ids, list):
-            eligible_bases = {name.split(":")[0] for name in eligible_ids}
-            candidates = [m for m in self.models if m.name.split(":")[0] in eligible_bases]
+            if not eligible_ids:
+                return None
+            if task_type == "coding":
+                coder = next((name for name in eligible_ids if "coder" in name), None)
+                if coder:
+                    return coder
+            if pref_latency:
+                return eligible_ids[0]
+            return eligible_ids[-1]
         else:
             budget = adaptive.get("resource_budget", {}).get("usable_ram_budget_gb")
             if budget is None:
