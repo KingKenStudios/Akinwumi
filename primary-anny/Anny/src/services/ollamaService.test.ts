@@ -20,6 +20,8 @@ test('explicit remote Ollama opt-in accepts private LAN addresses only', () => {
   assert.equal(isTrustedLanOllamaEndpoint('http://172.16.1.9:11434'), true);
   assert.equal(isTrustedLanOllamaEndpoint('http://192.168.1.50:11434'), true);
   assert.equal(isTrustedLanOllamaEndpoint('http://ollama.local:11434'), true);
+  assert.equal(isTrustedLanOllamaEndpoint('http://[fd00::10]:11434'), true);
+  assert.equal(isTrustedLanOllamaEndpoint('http://fdomain.example:11434'), false);
   assert.equal(isTrustedLanOllamaEndpoint('https://ollama.example.com'), false);
   assert.equal(isTrustedLanOllamaEndpoint('http://8.8.8.8:11434'), false);
 });
