@@ -56,10 +56,9 @@ export class AuthSecurityPlatform {
   }
 
   public verifyPassword(password: string, combinedHash: string): boolean {
-    if (typeof password !== 'string' || typeof combinedHash !== 'string' || combinedHash.length > 512) return false;
+    if (typeof password !== 'string' || password.length > 1024 || typeof combinedHash !== 'string' || combinedHash.length > 512) return false;
 
-    // Bound attacker-controlled work factors and require canonical encodings before PBKDF2.
-    // Without an upper bound, a stored/malicious hash can request effectively unbounded CPU.
+    // Accept only canonical, bounded work factors and fixed-length encodings.
     if (combinedHash.startsWith('v2
 
   // AES-256 GCM Authenticated Encryption & Decryption (with legacy CBC backward compatibility)
@@ -90,15 +89,15 @@ export class AuthSecurityPlatform {
     if (!isStrongSecuritySecret(config.encryptionKey)) {
       throw new Error('SECURITY_SECRET_INVALID: ENCRYPTION_KEY is missing, empty, or insufficiently strong.');
     }
+    if (typeof ciphertext !== 'string' || ciphertext.length > 131200) {
+      throw new Error('ENCRYPTED_SECRET_INVALID: Ciphertext is missing or exceeds the 64 KiB payload limit.');
+    }
 
-    // Modern v2 GCM is authenticated. Never downgrade a malformed v2 envelope to CBC.
-    if (typeof ciphertext !== 'string') throw new Error('ENCRYPTED_SECRET_INVALID: Ciphertext must be a string.');
+    // Authenticated v2 envelopes must never fall through to legacy CBC.
     if (ciphertext.startsWith('v2:')) {
       const parts = ciphertext.split(':');
-      if (parts.length !== 5 ||
-          !/^[a-f0-9]{32}$/i.test(parts[1]) ||
-          !/^[a-f0-9]{24}$/i.test(parts[2]) ||
-          !/^[a-f0-9]{32}$/i.test(parts[3]) ||
+      if (parts.length !== 5 || !/^[a-f0-9]{32}$/i.test(parts[1]) ||
+          !/^[a-f0-9]{24}$/i.test(parts[2]) || !/^[a-f0-9]{32}$/i.test(parts[3]) ||
           !/^(?:[a-f0-9]{2})*$/i.test(parts[4])) {
         throw new Error('ENCRYPTED_SECRET_INVALID: Malformed AES-256-GCM envelope.');
       }
@@ -114,11 +113,13 @@ export class AuthSecurityPlatform {
       return decrypted;
     }
 
-    // Legacy CBC decryption fallback is restricted to non-v2 ciphertext for compatibility.
+    // Strictly validate the legacy CBC envelope before invoking the cipher.
+    if (!/^[a-f0-9]{32}$/i.test(ivHex) || !/^(?:[a-f0-9]{2})+$/i.test(ciphertext)) {
+      throw new Error('ENCRYPTED_SECRET_INVALID: Malformed legacy AES-CBC envelope.');
+    }
     const key = crypto.scryptSync(config.encryptionKey, 'salt', 32);
     const iv = Buffer.from(ivHex, 'hex');
     const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-
     let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
     return decrypted;
@@ -994,7 +995,7 @@ export const authSecurityPlatform = AuthSecurityPlatform.getInstance();
 
 export const authSecurityPlatform = AuthSecurityPlatform.getInstance();
 );
-      if (parts.length !== 4) return false;
+      if (parts.length !== 4 || !/^\d+$/.test(parts[1])) return false;
       const iterations = Number(parts[1]);
       const salt = parts[2];
       const expectedHash = parts[3];
@@ -1007,7 +1008,7 @@ export const authSecurityPlatform = AuthSecurityPlatform.getInstance();
       return candBuf.length === expBuf.length && crypto.timingSafeEqual(candBuf, expBuf);
     }
 
-    // Legacy format: salt:hash (1000 iterations). Keep compatibility but reject malformed values.
+    // Legacy format remains readable, but malformed values cannot trigger PBKDF2.
     const parts = combinedHash.split(':');
     if (parts.length !== 2) return false;
     const [salt, originalHash] = parts;
