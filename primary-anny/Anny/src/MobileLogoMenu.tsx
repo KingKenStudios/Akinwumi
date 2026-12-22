@@ -111,7 +111,7 @@ export const MobileLogoMenu: React.FC<MobileLogoMenuProps> = ({
             </div>
             <img
               src="/logo.png"
-              alt="Anny Logo"
+              alt="Akinwumi Logo"
               className="w-5 h-5 object-contain relative z-10"
               onError={(e) => {
                 const target = e.currentTarget;
@@ -163,7 +163,7 @@ export const MobileLogoMenu: React.FC<MobileLogoMenuProps> = ({
       {/* Animated Text Label transitioning subtly between Brand & Menu hint */}
       <div className="flex items-center gap-1 pr-1">
         <span className="text-sm font-black font-heading animate-aios-shift tracking-wider pb-0.5 inline-block">
-          Anny
+          Akinwumi
         </span>
         <span
           className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md border transition-all duration-300 overflow-hidden ${
