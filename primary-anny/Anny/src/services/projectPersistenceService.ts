@@ -632,6 +632,77 @@ export class ProjectPersistenceService {
     return this.records.get(cleanId) || null;
   }
 
+  /** Normal-user project lookup: owner identity is part of the SQL predicate. */
+  public async getProjectByIdForOwner(projectId: string, ownerUserId: string): Promise<PersistedProjectRecord | null> {
+    if (!isValidProjectId(projectId)) return null;
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') throw new Error('MISSING_PROJECT_OWNER');
+    const cleanId = projectId.trim();
+
+    if (await this.ensurePgSchema()) {
+      try {
+        const res = await this.pool.query(
+          'SELECT * FROM anny_projects WHERE project_id = $1 AND owner_user_id = $2 LIMIT 1',
+          [cleanId, owner]
+        );
+        if (res.rows.length > 0) {
+          const record = this.mapProjectRow(res.rows[0]);
+          this.records.set(cleanId, record);
+          return record;
+        }
+        const cached = this.records.get(cleanId);
+        if (cached?.ownerUserId === owner) {
+          this.records.delete(cleanId);
+          this.deletedProjectIds.add(cleanId);
+          if (!this.saveToDisk()) throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
+        }
+        return null;
+      } catch (err: any) {
+        if (String(err?.message || '').includes('PROJECT_DISK_PERSISTENCE_FAILED')) throw err;
+        console.warn('[ProjectPersistence] Owner-scoped Postgres lookup warning:', err?.message || err);
+      }
+    }
+
+    if (this.deletedProjectIds.has(cleanId)) return null;
+    const cached = this.records.get(cleanId);
+    return cached?.ownerUserId === owner ? cached : null;
+  }
+
+  /** Cross-tenant project lookup is reserved for callers with a server-verified admin decision. */
+  public async getProjectByIdForAdmin(projectId: string, isAdmin: boolean): Promise<PersistedProjectRecord | null> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
+    if (!isValidProjectId(projectId)) return null;
+    const cleanId = projectId.trim();
+
+    if (await this.ensurePgSchema()) {
+      try {
+        const res = await this.pool.query(
+          'SELECT * FROM anny_projects WHERE project_id = $1 LIMIT 1',
+          [cleanId]
+        );
+        if (res.rows.length > 0) {
+          const record = this.mapProjectRow(res.rows[0]);
+          this.deletedProjectIds.delete(cleanId);
+          this.records.set(cleanId, record);
+          return record;
+        }
+        const hadCachedRecord = this.records.has(cleanId);
+        this.records.delete(cleanId);
+        if (hadCachedRecord) {
+          this.deletedProjectIds.add(cleanId);
+          if (!this.saveToDisk()) throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
+        }
+        return null;
+      } catch (err: any) {
+        if (String(err?.message || '').includes('PROJECT_DISK_PERSISTENCE_FAILED')) throw err;
+        console.warn('[ProjectPersistence] Admin Postgres lookup warning:', err?.message || err);
+      }
+    }
+
+    if (this.deletedProjectIds.has(cleanId)) return null;
+    return this.records.get(cleanId) || null;
+  }
+
   public async listProjects(requesterUid: string, isAdmin: boolean): Promise<PersistedProjectRecord[]> {
     if (await this.ensurePgSchema()) {
       try {
