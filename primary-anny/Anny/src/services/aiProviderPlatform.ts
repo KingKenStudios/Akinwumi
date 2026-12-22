@@ -9,7 +9,7 @@ import axios from 'axios';
 import { GoogleGenAI } from '@google/genai';
 import { envConfigService } from './envConfigService';
 import { isOllamaChatModel, ollamaDiscoveryService } from './ollamaService';
-import { assertOllamaMediaSupported, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
+import { assertOllamaMediaSupported, isOllamaEmbeddingModel, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
 import { resolveProviderAttempts } from './providerRoutingUtils';
 import { providerRegistryService } from './providerRegistryService';
 import { estimateLocalModelRamGb, filterLocalModelsByBudget, getAdaptiveHardwareProfile } from './adaptiveHardwareProfile';
@@ -1055,7 +1055,15 @@ export class AIProviderPlatform {
         discovery = await ollamaDiscoveryService.discoverAndTest();
       }
       const endpoint = resolveOllamaEndpoint(discovery);
-      const model = resolveOllamaEmbeddingModel(config.ollamaEmbeddingModel, discovery.discoveredModels);
+      const hardware = getAdaptiveHardwareProfile();
+      const eligibleEmbeddingModels = filterLocalModelsByBudget(
+        discovery.discoveredModels.filter(model => isOllamaEmbeddingModel(model.name)),
+        hardware.usableRamBudgetGb
+      );
+      if (eligibleEmbeddingModels.length === 0) {
+        throw new Error(`OFFLINE_EMBEDDINGS_UNAVAILABLE: No installed local embedding model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`);
+      }
+      const model = resolveOllamaEmbeddingModel(config.ollamaEmbeddingModel, eligibleEmbeddingModels);
       let response: any;
       try {
         response = await axios.post(
