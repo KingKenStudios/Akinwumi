@@ -533,13 +533,15 @@ export class ProviderRegistryService {
       }
     }
 
-    // 2. Audit Cloud Providers (NEVER contact cloud endpoints when OFFLINE_ONLY is active)
-    if (this.currentMode === 'OFFLINE_ONLY') {
+    // 2. Audit Cloud Providers only when cloud execution is explicitly permitted.
+    const strictLocal = this.currentMode === 'OFFLINE_ONLY' ||
+      (this.currentMode === 'LOCAL_FIRST' && !this.allowCloudFallbackInLocalFirst);
+    if (strictLocal) {
       for (const prov of this.providerRegistry.values()) {
         if (prov.providerId !== 'ollama') {
           prov.healthStatus = 'OFFLINE';
           prov.isOnline = false;
-          prov.lastError = 'Disabled in OFFLINE_ONLY mode';
+          prov.lastError = 'Disabled by strict local execution policy';
         }
       }
       return {
