@@ -123,7 +123,7 @@ test('private vector writes require a valid tenant and conversation session scop
   );
   await assert.rejects(
     () => platform.upsertDocument('knowledge_base', 'invalid owner', {
-      metadata: { ownerUserId: 'tenant\\u0000a' }
+      metadata: { ownerUserId: 'tenant\u0000a' }
     }, [1, 0]),
     /MEMORY_OWNER_SCOPE_INVALID/
   );
@@ -141,7 +141,7 @@ test('private vector writes require a valid tenant and conversation session scop
   );
   await assert.rejects(
     () => platform.upsertDocument('conversation_memory', 'invalid session', {
-      sessionId: 'session\\u0000a',
+      sessionId: 'session\u0000a',
       metadata: { ownerUserId: 'tenant-a' }
     }, [1, 0]),
     /SESSION_SCOPE_INVALID/
