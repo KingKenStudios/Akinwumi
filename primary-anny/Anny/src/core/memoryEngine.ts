@@ -9,7 +9,7 @@
 
 import { qdrantPlatform, type VectorDocument } from '../services/qdrantPlatform';
 import { isOwnedByTenant, requireTenantOwner } from './memoryTenantScope';
-import { canDegradeToKeywordSearch, resolveRagChunkId } from './ragRetrievalUtils';
+import { canDegradeToKeywordSearch, filterRagResultsForTenant, resolveRagChunkId } from './ragRetrievalUtils';
 import { db, auth } from '../lib/firebase';
 import { doc, setDoc, getDoc, collection, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
 
@@ -450,12 +450,15 @@ export class MemoryEngine {
     let vectorResults: Awaited<ReturnType<typeof qdrantPlatform.search>> = [];
     let denseSearchError: unknown;
     try {
-      vectorResults = await qdrantPlatform.search(
-        'knowledge_base',
-        query,
-        limit * 2,
-        undefined,
-        undefined,
+      vectorResults = filterRagResultsForTenant(
+        await qdrantPlatform.search(
+          'knowledge_base',
+          query,
+          limit * 2,
+          undefined,
+          undefined,
+          tenantOwnerId
+        ),
         tenantOwnerId
       );
     } catch (error) {
