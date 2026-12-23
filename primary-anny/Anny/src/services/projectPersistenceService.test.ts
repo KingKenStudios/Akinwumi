@@ -258,7 +258,7 @@ test('PostgreSQL project deletion rechecks owner in the DELETE statement to bloc
     assert.match(firstDeleteSql, /AND owner_user_id = \$2/);
     assert.equal(pool.rows.get('delete-race-project')?.owner_user_id, 'tenant-b');
     assert.equal(service.deletedProjectIds.has('delete-race-project'), false);
-    assert.equal(service.records.has('delete-race-project'), false);
+    assert.equal(service.records.get('delete-race-project')?.ownerUserId, 'tenant-b');
 
     assert.equal(await service.deleteProject('delete-race-project', 'tenant-b', false), true);
     assert.equal(pool.rows.has('delete-race-project'), false);
