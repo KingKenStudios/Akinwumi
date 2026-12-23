@@ -36,7 +36,7 @@ export class AuditService {
     return AuditService.instance;
   }
 
-  public getRecentLocalLogs(limit: number = 50): Array<Record<string, any>> {
+  private getRecentLocalLogs(limit: number = 50): Array<Record<string, any>> {
     return this.localAuditBuffer.slice(-Math.max(1, limit));
   }
 
