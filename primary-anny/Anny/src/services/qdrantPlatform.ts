@@ -263,6 +263,37 @@ export class QdrantPlatform {
     customVector?: number[]
   ): Promise<VectorDocument> {
     this.validateCollectionName(collectionName);
+
+    // Private memory collections enforce tenant ownership at the write boundary,
+    // not only at retrieval. This prevents unowned or malformed points from
+    // entering a tenant-scoped collection through a future caller that forgets
+    // to attach ownership metadata.
+    let safePayload = payload;
+    if (collectionName === 'knowledge_base' || collectionName === 'conversation_memory') {
+      const rawOwner = payload?.metadata?.ownerUserId;
+      const ownerUserId = typeof rawOwner === 'string' ? rawOwner.trim() : '';
+      if (!ownerUserId) {
+        throw new Error('MEMORY_OWNER_SCOPE_REQUIRED: Private vector ingestion requires an authenticated owner user ID.');
+      }
+      if (ownerUserId.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(ownerUserId)) {
+        throw new Error('MEMORY_OWNER_SCOPE_INVALID: Owner user ID must be a valid value of at most 128 characters.');
+      }
+
+      const metadata = { ...(payload.metadata || {}), ownerUserId };
+      safePayload = { ...payload, metadata };
+
+      if (collectionName === 'conversation_memory') {
+        const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId.trim() : '';
+        if (!sessionId) {
+          throw new Error('SESSION_SCOPE_REQUIRED: Conversation memory ingestion must specify its owning session ID.');
+        }
+        if (sessionId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(sessionId)) {
+          throw new Error('SESSION_SCOPE_INVALID: Session ID must be a valid value of at most 256 characters.');
+        }
+        safePayload = { ...safePayload, sessionId };
+      }
+    }
+
     let vector = customVector;
     if (!vector) {
       try {
@@ -276,7 +307,7 @@ export class QdrantPlatform {
     const doc: VectorDocument = {
       id: await this.createPointId(collectionName, payload),
       vector,
-      payload: { content, createdAt: new Date().toISOString(), ...payload }
+      payload: { content, createdAt: new Date().toISOString(), ...safePayload }
     };
 
     if (this.getConfig().qdrantUrl?.trim()) {
