@@ -36,10 +36,6 @@ export class AuditService {
     return AuditService.instance;
   }
 
-  private getRecentLocalLogs(limit: number = 50): Array<Record<string, any>> {
-    return this.localAuditBuffer.slice(-Math.max(1, limit));
-  }
-
   /** Return only the requesting user's local audit events; never expose the shared buffer to ordinary users. */
   public getRecentLocalLogsForUser(userId: string, limit: number = 50): Array<Record<string, any>> {
     const owner = String(userId || '').trim();
