@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MemoryEngine } from './memoryEngine';
+import { qdrantPlatform } from '../services/qdrantPlatform';
 
 test('memory tiers stay isolated when authenticated identity changes', () => {
   let activeUid: string | null = 'tenant-a';
@@ -65,4 +66,43 @@ test('unauthenticated memory uses an isolated per-instance local scope', () => {
   first.setFact('local-key', 'first instance only');
   assert.equal(second.getFact('local-key'), undefined);
   assert.equal(first.getFact('local-key'), 'first instance only');
+});
+
+
+test('an in-flight knowledge ingestion stays in the tenant scope that started it', async () => {
+  let activeUid: string | null = 'tenant-a';
+  const memory = new MemoryEngine(() => activeUid);
+  const originalUpsert = qdrantPlatform.upsertDocument;
+  const originalPutKeywordChunk = qdrantPlatform.putKeywordChunk;
+  let markStarted!: () => void;
+  let releaseUpsert!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const gate = new Promise<void>(resolve => { releaseUpsert = resolve; });
+
+  qdrantPlatform.upsertDocument = async () => {
+    markStarted();
+    await gate;
+    return {} as any;
+  };
+  qdrantPlatform.putKeywordChunk = async () => true;
+
+  try {
+    const ingestion = memory.ingestDocument(
+      'Tenant A document',
+      'tenant scoped content that must remain with the initiating account',
+      'knowledge_base',
+      'tenant-a'
+    );
+    await started;
+    activeUid = 'tenant-b';
+    releaseUpsert();
+    await ingestion;
+
+    assert.equal(memory.getSummaryStats().keywordIndexChunks, 0);
+    activeUid = 'tenant-a';
+    assert.equal(memory.getSummaryStats().keywordIndexChunks, 1);
+  } finally {
+    qdrantPlatform.upsertDocument = originalUpsert;
+    qdrantPlatform.putKeywordChunk = originalPutKeywordChunk;
+  }
 });
