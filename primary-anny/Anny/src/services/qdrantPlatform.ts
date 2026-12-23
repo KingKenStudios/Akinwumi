@@ -305,7 +305,7 @@ export class QdrantPlatform {
     this.validateVector(vector, 'Document embedding');
 
     const doc: VectorDocument = {
-      id: await this.createPointId(collectionName, payload),
+      id: await this.createPointId(collectionName, safePayload),
       vector,
       payload: { content, createdAt: new Date().toISOString(), ...safePayload }
     };
