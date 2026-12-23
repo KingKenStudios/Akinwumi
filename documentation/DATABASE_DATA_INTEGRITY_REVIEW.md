@@ -1,9 +1,9 @@
 # Akinwumi Database and Data-Integrity Review
 
 Review target: `feat/adaptive-multilaptop-runtime`  
-Code review head: `1393a987afb3f61f68ec04a147375a6369446507`  
+Code review head: `3b254eda378e1a91f74747b0d3c1f06663ffe741`  
 Date: 2026-12-23  
-Status: **Core security and integrity remediations described below are implemented on the development branch. The CI run for the code head passed unit tests, live PostgreSQL tenant/transaction integration, TypeScript type-check, production build, live S3 integration, CodeQL, dependency audit, source inventory, and Ubuntu/Windows adaptive hardware tests. The macOS hardware job for the prior code head remains queued and is not verified. Additional dense-RAG tenant filtering was added at the latest code head; fresh CI for that change is queued. This is not a production security sign-off.**
+Status: **Core security and integrity remediations described below are implemented on the development branch. The CI run for the code head passed unit tests, live PostgreSQL tenant/transaction integration, TypeScript type-check, production build, live S3 integration, CodeQL, dependency audit, source inventory, and Ubuntu/Windows adaptive hardware tests. The macOS hardware job for the prior code head remains queued and is not verified. Additional dense-RAG tenant filtering and in-flight memory-scope binding were added after the earlier review; fresh CI for the latest code head is queued. This is not a production security sign-off.**
 
 ## Scope and limits
 
@@ -17,7 +17,7 @@ All in-memory memory tiers and the keyword BM25 index are held in per-identity s
 
 Authenticated scope selection is based on the Firebase authenticated UID. Unauthenticated local work receives a private per-engine local scope, not a shared anonymous scope. The cloud-load path captures the active UID and discards the result if the authenticated identity changes while the asynchronous read is in flight.
 
-Regression tests cover switching between two authenticated users and isolated unauthenticated per-engine scopes. The tests are included in the root test script.
+Regression tests cover switching between two authenticated users, isolated unauthenticated per-engine scopes, and an account switch while knowledge ingestion is suspended at an asynchronous vector write. Ingestion and retrieval now capture the initiating tenant's keyword-index map before awaiting external work, preventing a later identity switch from redirecting writes or reads into another tenant's active scope. The tests are included in the root test script.
 
 **Limitations:** scopes are retained in the engine's in-memory map for the engine lifetime; explicit scope eviction/sign-out wiping is not implemented. Avoid destructive cleanup of cached/unsaved state until concurrent operations and persistence semantics are handled. This in-memory isolation does not replace server-side authorization, Firestore security rules, or SQL tenant predicates. The constructor-injected UID resolver is a test seam; cloud reads/writes still use the real Firebase auth context.
 
@@ -99,7 +99,7 @@ The latest observed workflow results for the code head are:
 | Source inventory | Passed |
 | Adaptive hardware tests — macOS | Queued; not verified |
 
-These passed results apply to the earlier code head `33aac0c`; they do not yet verify the dense-RAG defense-in-depth change. Fresh workflow runs were triggered for code head `1393a987afb3f61f68ec04a147375a6369446507` and are currently queued. Their results must be checked before treating this new change as verified.
+These passed results apply to the earlier code head `33aac0c`; they do not yet verify the dense-RAG defense-in-depth change. Fresh workflow runs were triggered for the dense-RAG code head and the subsequent in-flight scope-binding code head; the latest run for `3b254eda378e1a91f74747b0d3c1f06663ffe741` must be checked. Their results must be checked before treating this new change as verified.
 
 ## Remaining review items
 
@@ -109,7 +109,7 @@ These passed results apply to the earlier code head `33aac0c`; they do not yet v
 4. Add multi-process tests for persistence/recovery where disk-backed stores are supported, or require PostgreSQL for multi-process operation.
 5. Define an explicit, administrator-reviewed recovery process for legacy anonymous private records; do not auto-assign them.
 6. Verify Firebase/Firestore security rules, database credentials/roles, production network boundaries, secrets management, backups, and deployment configuration separately.
-7. Complete the queued macOS hardware CI job and all fresh checks for code head `1393a987afb3f61f68ec04a147375a6369446507`.
+7. Complete the queued macOS hardware CI job and all fresh checks for code head `3b254eda378e1a91f74747b0d3c1f06663ffe741`.
 
 ## Change-control note
 
