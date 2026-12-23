@@ -69,7 +69,7 @@ Refresh rotation reads the consumed session's persisted `user_id`, `username`, a
 
 The watchdog status route now calls `getRecentLocalLogsForUser(req.authUser!.uid, 25)`, deriving the owner from authenticated middleware rather than client input. The user-scoped getter validates the owner and filters local audit entries to that user. Tests cover tenant A seeing only A's events and rejection of blank or control-character owner values.
 
-The generic `getRecentLocalLogs(limit)` getter still exists. The watchdog route no longer uses it; remaining call sites should be audited before treating all local audit-log access as tenant-isolated.
+The unscoped `getRecentLocalLogs(limit)` getter is now private to `AuditService`; authenticated callers use `getRecentLocalLogsForUser(userId, limit)`, which validates the owner and filters the shared buffer before returning entries. The watchdog status route uses the authenticated request UID. Continue auditing any other direct audit-buffer access paths.
 
 ### 8. Audit identifiers — cryptographic UUIDs implemented
 
@@ -104,7 +104,7 @@ These passed results apply to the earlier code head `33aac0c`; they do not yet v
 ## Remaining review items
 
 1. Implement carefully designed memory-scope eviction/sign-out cleanup without discarding unsaved writes or racing in-flight operations.
-2. Audit every remaining caller of the generic local audit-log getter and any other unscoped audit access path.
+2. Audit any other direct local audit-buffer access paths and verify all audit APIs preserve authenticated owner scoping.
 3. Review all vector-store write paths, Qdrant payload indexes, endpoint authentication, network exposure, and deployment authorization independently; the new dense-result post-filter is defense-in-depth, not a substitute for service-level access controls.
 4. Add multi-process tests for persistence/recovery where disk-backed stores are supported, or require PostgreSQL for multi-process operation.
 5. Define an explicit, administrator-reviewed recovery process for legacy anonymous private records; do not auto-assign them.
