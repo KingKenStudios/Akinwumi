@@ -1,13 +1,13 @@
 # Akinwumi Database and Data-Integrity Review
 
 Review target: `feat/adaptive-multilaptop-runtime`  
-Code review head: `33aac0c35712da51216ae434daed803288b6fa2c`  
+Code review head: `1393a987afb3f61f68ec04a147375a6369446507`  
 Date: 2026-12-23  
-Status: **Core security and integrity remediations described below are implemented on the development branch. The CI run for the code head passed unit tests, live PostgreSQL tenant/transaction integration, TypeScript type-check, production build, live S3 integration, CodeQL, dependency audit, source inventory, and Ubuntu/Windows adaptive hardware tests. The macOS hardware job remains queued and is not verified. This document-only update will trigger fresh CI. This is not a production security sign-off.**
+Status: **Core security and integrity remediations described below are implemented on the development branch. The CI run for the code head passed unit tests, live PostgreSQL tenant/transaction integration, TypeScript type-check, production build, live S3 integration, CodeQL, dependency audit, source inventory, and Ubuntu/Windows adaptive hardware tests. The macOS hardware job for the prior code head remains queued and is not verified. Additional dense-RAG tenant filtering was added at the latest code head; fresh CI for that change is queued. This is not a production security sign-off.**
 
 ## Scope and limits
 
-This is a source and regression-test review of memory isolation, PostgreSQL tenant boundaries, transaction binding, project and preview persistence, preview capabilities, refresh-session identity binding, and local audit-log access. CI includes live PostgreSQL and S3-compatible integration tests. This is not a production penetration test, formal threat model, or independent audit of deployment configuration, Firebase/Firestore rules, Qdrant policy, or operating-system firewall behavior.
+This is a source and regression-test review of memory isolation, dense-RAG tenant filtering, PostgreSQL tenant boundaries, transaction binding, project and preview persistence, preview capabilities, refresh-session identity binding, and local audit-log access. CI includes live PostgreSQL and S3-compatible integration tests. This is not a production penetration test, formal threat model, or independent audit of deployment configuration, Firebase/Firestore rules, Qdrant policy, or operating-system firewall behavior.
 
 ## Remediation status
 
@@ -75,7 +75,13 @@ The generic `getRecentLocalLogs(limit)` getter still exists. The watchdog route 
 
 New audit log IDs use Node's cryptographic UUID v4 generator rather than `Math.random()`. Regression coverage verifies UUID format and uniqueness. Existing audit IDs are not rewritten because they remain valid primary keys.
 
-## CI verification for code head `33aac0c`
+### 9. Dense RAG tenant boundary — defense-in-depth filter added
+
+The Qdrant search path already requires an authenticated owner for `knowledge_base` and `conversation_memory`, applies `metadata.ownerUserId` as a remote Qdrant filter, and applies the same owner predicate to local vector-store results. The hybrid RAG pipeline now independently filters returned dense results by the authenticated owner before reciprocal-rank fusion. Results with missing, malformed, or different owner metadata are discarded, even if a remote vector service returns them unexpectedly. Regression tests cover mixed-tenant results, unowned legacy results, and invalid owner values.
+
+**Limitations:** this application-level check does not authenticate clients to Qdrant, secure the Qdrant endpoint, or replace payload-index/service-level controls. All vector writers and deployment configuration still require independent review.
+
+## CI verification for prior code head `33aac0c`
 
 The latest observed workflow results for the code head are:
 
@@ -93,17 +99,17 @@ The latest observed workflow results for the code head are:
 | Source inventory | Passed |
 | Adaptive hardware tests — macOS | Queued; not verified |
 
-This status applies to code head `33aac0c`. Updating this document creates a new commit and causes CI to run again; the new documentation commit must be checked separately.
+These passed results apply to the earlier code head `33aac0c`; they do not yet verify the dense-RAG defense-in-depth change. Fresh workflow runs were triggered for code head `1393a987afb3f61f68ec04a147375a6369446507` and are currently queued. Their results must be checked before treating this new change as verified.
 
 ## Remaining review items
 
 1. Implement carefully designed memory-scope eviction/sign-out cleanup without discarding unsaved writes or racing in-flight operations.
 2. Audit every remaining caller of the generic local audit-log getter and any other unscoped audit access path.
-3. Review Qdrant and other vector-store deployment authorization/configuration independently; the application-level owner filter is not a substitute for service-level access controls.
+3. Review all vector-store write paths, Qdrant payload indexes, endpoint authentication, network exposure, and deployment authorization independently; the new dense-result post-filter is defense-in-depth, not a substitute for service-level access controls.
 4. Add multi-process tests for persistence/recovery where disk-backed stores are supported, or require PostgreSQL for multi-process operation.
 5. Define an explicit, administrator-reviewed recovery process for legacy anonymous private records; do not auto-assign them.
 6. Verify Firebase/Firestore security rules, database credentials/roles, production network boundaries, secrets management, backups, and deployment configuration separately.
-7. Complete the queued macOS hardware CI job and rerun/check CI after this document-only commit.
+7. Complete the queued macOS hardware CI job and all fresh checks for code head `1393a987afb3f61f68ec04a147375a6369446507`.
 
 ## Change-control note
 
