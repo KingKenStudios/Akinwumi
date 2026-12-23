@@ -392,6 +392,10 @@ export class MemoryEngine {
     const cleanText = rawText.replace(/\r\n/g, '\n').trim();
     if (!cleanText) return { chunksIngested: 0, totalTokens: 0 };
     const tenantOwnerId = requireTenantOwner(ownerUserId, 'Knowledge ingestion');
+    // Capture the initiating tenant's map before the first await. Resolving
+    // the getter later could otherwise write an in-flight tenant-A ingestion
+    // into tenant B's active scope after an account switch.
+    const tenantKeywordIndex = this.keywordIndex;
 
     // 2. Chunking (Fixed size with 50-token overlap)
     const words = cleanText.split(/\s+/);
@@ -425,7 +429,7 @@ export class MemoryEngine {
 
       // Only expose the BM25 chunk after vector ingestion succeeds.
       chunks.push(chunk);
-      this.keywordIndex.set(chunkId, chunk);
+      tenantKeywordIndex.set(chunkId, chunk);
       await qdrantPlatform.putKeywordChunk(chunk);
 
       start += (chunkSizeWords - overlapWords);
@@ -444,6 +448,8 @@ export class MemoryEngine {
   public async retrieveRAGContext(query: string, limit: number = 3, ownerUserId?: string): Promise<RAGSearchResult[]> {
     if (!query || !query.trim()) return [];
     const tenantOwnerId = requireTenantOwner(ownerUserId, 'Knowledge retrieval');
+    // Keep this retrieval bound to the scope that initiated it across awaits.
+    const tenantKeywordIndex = this.keywordIndex;
 
     // 1. Dense vector retrieval is preferred, but keyword retrieval remains
     // usable offline when an embedding provider or remote Qdrant is unavailable.
@@ -472,7 +478,7 @@ export class MemoryEngine {
     const persistedKeywordChunks = await qdrantPlatform.getKeywordChunks(tenantOwnerId);
     const tenantKeywordChunks = new Map<string, DocumentChunk>();
 
-    this.keywordIndex.forEach(chunk => {
+    tenantKeywordIndex.forEach(chunk => {
       if (isOwnedByTenant(chunk, tenantOwnerId)) tenantKeywordChunks.set(chunk.chunkId, chunk);
     });
     persistedKeywordChunks.forEach(chunk => tenantKeywordChunks.set(chunk.chunkId, chunk));
