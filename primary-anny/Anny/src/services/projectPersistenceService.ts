@@ -911,7 +911,13 @@ export class ProjectPersistenceService {
             'DELETE FROM anny_projects WHERE project_id = $1 AND owner_user_id = $2',
             [cleanId, owner]
           );
-        if (Number(result.rowCount || 0) === 0) return false;
+        if (Number(result.rowCount || 0) === 0) {
+          // Ownership may have changed after the pre-read. Refresh the cache
+          // from PostgreSQL so the former owner cannot continue seeing a stale
+          // cached copy and the new owner is not hidden by an old tombstone.
+          await this.getProjectById(cleanId);
+          return false;
+        }
       } catch (err: any) {
         console.warn('[ProjectPersistence] Postgres deleteProject warning:', err?.message || err);
         throw new Error('PROJECT_DELETE_POSTGRES_UNAVAILABLE');
