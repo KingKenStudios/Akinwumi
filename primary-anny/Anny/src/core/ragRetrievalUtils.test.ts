@@ -45,5 +45,5 @@ test('dense RAG results are filtered by authenticated tenant ownership before ra
 
   assert.deepEqual(filtered.map(item => item.id), ['tenant-a-document']);
   assert.throws(() => filterRagResultsForTenant([result('document', 'tenant-a')], ''), /MEMORY_OWNER_SCOPE_INVALID/);
-  assert.throws(() => filterRagResultsForTenant([], 'bad\\u0000owner'), /MEMORY_OWNER_SCOPE_INVALID/);
+  assert.throws(() => filterRagResultsForTenant([], 'bad\u0000owner'), /MEMORY_OWNER_SCOPE_INVALID/);
 });
