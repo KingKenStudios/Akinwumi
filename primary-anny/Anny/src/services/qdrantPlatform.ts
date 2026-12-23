@@ -275,7 +275,7 @@ export class QdrantPlatform {
       if (!ownerUserId) {
         throw new Error('MEMORY_OWNER_SCOPE_REQUIRED: Private vector ingestion requires an authenticated owner user ID.');
       }
-      if (ownerUserId.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(ownerUserId)) {
+      if (ownerUserId.length > 128 || /[\u0000-\u001f\u007f]/.test(ownerUserId)) {
         throw new Error('MEMORY_OWNER_SCOPE_INVALID: Owner user ID must be a valid value of at most 128 characters.');
       }
 
@@ -287,7 +287,7 @@ export class QdrantPlatform {
         if (!sessionId) {
           throw new Error('SESSION_SCOPE_REQUIRED: Conversation memory ingestion must specify its owning session ID.');
         }
-        if (sessionId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(sessionId)) {
+        if (sessionId.length > 256 || /[\u0000-\u001f\u007f]/.test(sessionId)) {
           throw new Error('SESSION_SCOPE_INVALID: Session ID must be a valid value of at most 256 characters.');
         }
         safePayload = { ...safePayload, sessionId };
