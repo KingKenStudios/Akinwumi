@@ -69,7 +69,7 @@ Refresh rotation reads the consumed session's persisted `user_id`, `username`, a
 
 The watchdog status route now calls `getRecentLocalLogsForUser(req.authUser!.uid, 25)`, deriving the owner from authenticated middleware rather than client input. The user-scoped getter validates the owner and filters local audit entries to that user. Tests cover tenant A seeing only A's events and rejection of blank or control-character owner values.
 
-The unscoped `getRecentLocalLogs(limit)` getter is now private to `AuditService`; authenticated callers use `getRecentLocalLogsForUser(userId, limit)`, which validates the owner and filters the shared buffer before returning entries. The watchdog status route uses the authenticated request UID. Continue auditing any other direct audit-buffer access paths.
+The unscoped `getRecentLocalLogs(limit)` accessor has been removed; authenticated callers use `getRecentLocalLogsForUser(userId, limit)`, which validates the owner and filters the shared buffer before returning entries. The watchdog status route uses the authenticated request UID. Continue auditing any other direct audit-buffer access paths.
 
 ### 8. Audit identifiers — cryptographic UUIDs implemented
 
