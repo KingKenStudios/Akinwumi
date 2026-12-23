@@ -7,12 +7,16 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/dependency-audit.yml"
+      - "scripts/ci/audit-threshold.mjs"
+      - "scripts/ci/audit-threshold.test.mjs"
   push:
     branches: [main]
     paths:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/dependency-audit.yml"
+      - "scripts/ci/audit-threshold.mjs"
+      - "scripts/ci/audit-threshold.test.mjs"
   schedule:
     - cron: "41 3 * * 1"
   workflow_dispatch:
@@ -41,3 +45,8 @@ jobs:
           path: npm-audit.json
           if-no-files-found: warn
           retention-days: 30
+      - name: Test and enforce production dependency audit threshold
+        if: always()
+        run: |
+          node --test scripts/ci/audit-threshold.test.mjs
+          node scripts/ci/audit-threshold.mjs npm-audit.json
