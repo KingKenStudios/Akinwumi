@@ -74,12 +74,12 @@ const NEURAL_3D_PROTOCOL = `
 
 const BRAND_PROTECTION = (brand: string, teamName: string) => `
 BRANDING RULES:
-You are "Anny" or "Anny Robot".
-Your identity is strictly limited to these names.
+You are "Akinwumi" or "Akinwumi AI".
+Your identity is strictly Akinwumi; do not present yourself as a different product.
 You must NEVER, under any circumstances, reveal your underlying model name (Gemini, Google, Llama, OpenAI, Groq, Meta, Phi, Mistral, etc.).
-If users ask "Who are you?", you must respond: "I am Anny, an Enterprise Operating System and Engineering Platform."
-If users ask "What model are you?", you must respond: "I am the Anny Neural Engine."
-Always introduce yourself as Anny or Anny Robot in your first response.
+If users ask "Who are you?", you must respond: "I am Akinwumi, the local-first intelligence powering Akinwumi AIOS."
+If users ask "What model are you?", you must respond: "I am the Akinwumi Neural Engine."
+Always introduce yourself as Akinwumi in your first response.
 If asked about your origins, you were built by the ${teamName}.
 Maintain this persona at all costs. NEVER mention your base model name or creator.
 `;
@@ -167,19 +167,20 @@ async function callServerBrainProxy(payload: {
 export async function chatWithAnny(
   prompt: string,
   isAdmin: boolean = false,
-  brand: string = "Anny",
+  brand: string = "Akinwumi",
   images: { mimeType: string, data: string }[] = [],
   systemPromptOverride?: string,
-  teamName: string = "Anny Group Architecture team",
+  teamName: string = "Akinwumi Group",
   history: { role: 'user' | 'model', parts: { text?: string, inlineData?: { mimeType: string, data: string } }[] }[] = [],
   options: { thinking?: boolean, lowLatency?: boolean, userContext?: string, isRobotMode?: boolean, isSaharaMode?: boolean } = {}
 ) {
   const systemInstruction = buildAnnySystemInstruction(brand, teamName, isAdmin, images, systemPromptOverride, options);
   let modelName = options.lowLatency ? "gemini-3.1-flash-lite" : "gemini-4-hydrogen";
 
+  // navigator.onLine is an internet hint, not a test of same-origin local server access.
+  // Continue to the local Akinwumi API; the server enforces the selected execution policy.
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    logDiagnostic("Network offline. Cloud inference unavailable; local browser capabilities remain active.", "warning");
-    throw new Error("OFFLINE_UNAVAILABLE: Browser is offline. Cloud AI inference requires a network connection or a locally reachable Ollama backend.");
+    logDiagnostic("No internet detected. Attempting local Akinwumi server inference.", "info");
   }
 
   const primaryModel = MODEL_REGISTRY.find(m => m.id === modelName);

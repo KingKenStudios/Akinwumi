@@ -9,7 +9,7 @@
 
 import { qdrantPlatform, type VectorDocument } from '../services/qdrantPlatform';
 import { isOwnedByTenant, requireTenantOwner } from './memoryTenantScope';
-import { canDegradeToKeywordSearch, resolveRagChunkId } from './ragRetrievalUtils';
+import { canDegradeToKeywordSearch, filterRagResultsForTenant, resolveRagChunkId } from './ragRetrievalUtils';
 import { db, auth } from '../lib/firebase';
 import { doc, setDoc, getDoc, collection, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
 
@@ -71,26 +71,82 @@ export interface RAGSearchResult {
   retrievalSource: 'dense' | 'bm25' | 'rrf_fusion';
 }
 
+interface MemoryScope {
+  workingMemory: Map<string, any>;
+  sessionMemory: Map<string, any>;
+  projectMemory: Map<string, any>;
+  longTermMemory: Map<string, any>;
+  factMemory: Map<string, { fact: string; category: string; timestamp: number }>;
+  preferenceMemory: Map<string, any>;
+  negativeMemory: Set<string>;
+  decisionMemory: Map<string, { decision: string; reason: string; alternatives?: string[]; expectedOutcome?: string; actualOutcome?: string; timestamp: number }>;
+  experienceMemory: Map<string, any>;
+  failureMemory: Map<string, { error: string; rootCause: string; timestamp: number }>;
+  successMemory: Map<string, { pattern: string; verificationScore: number }>;
+  proceduralMemory: Map<string, { procedureName: string; steps: string[]; successRate: number }>;
+  environmentMemory: Map<string, any>;
+  keywordIndex: Map<string, DocumentChunk>;
+}
+
+function createMemoryScope(): MemoryScope {
+  return {
+    workingMemory: new Map(),
+    sessionMemory: new Map(),
+    projectMemory: new Map(),
+    longTermMemory: new Map(),
+    factMemory: new Map(),
+    preferenceMemory: new Map(),
+    negativeMemory: new Set(),
+    decisionMemory: new Map(),
+    experienceMemory: new Map(),
+    failureMemory: new Map(),
+    successMemory: new Map(),
+    proceduralMemory: new Map(),
+    environmentMemory: new Map(),
+    keywordIndex: new Map()
+  };
+}
+
 export class MemoryEngine {
   private static instance: MemoryEngine;
-  private workingMemory: Map<string, any> = new Map();
-  private sessionMemory: Map<string, any> = new Map();
-  private projectMemory: Map<string, any> = new Map();
-  private longTermMemory: Map<string, any> = new Map();
+  private readonly localScopeId = `local:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  private readonly memoryScopes = new Map<string, MemoryScope>();
 
-  // Structured Cognitive Memory Tiers (9 Categories)
-  private factMemory: Map<string, { fact: string; category: string; timestamp: number }> = new Map();
-  private preferenceMemory: Map<string, any> = new Map();
-  private negativeMemory: Set<string> = new Set();
-  private decisionMemory: Map<string, { decision: string; reason: string; alternatives?: string[]; expectedOutcome?: string; actualOutcome?: string; timestamp: number }> = new Map();
-  private experienceMemory: Map<string, any> = new Map();
-  private failureMemory: Map<string, { error: string; rootCause: string; timestamp: number }> = new Map();
-  private successMemory: Map<string, { pattern: string; verificationScore: number }> = new Map();
-  private proceduralMemory: Map<string, { procedureName: string; steps: string[]; successRate: number }> = new Map();
-  private environmentMemory: Map<string, any> = new Map();
+  constructor(private readonly resolveAuthenticatedUid: () => string | null = () => auth?.currentUser?.uid || null) {}
 
-  // In-memory BM25 index for keyword retrieval
-  private keywordIndex: Map<string, DocumentChunk> = new Map();
+  /**
+   * Every in-memory tier is partitioned by the currently authenticated Firebase UID.
+   * Unauthenticated local work gets a private per-engine scope, never a shared
+   * "anonymous" tenant. Scope selection happens on every access so an identity
+   * switch cannot keep reading the previous user's active maps.
+   */
+  private getScope(): MemoryScope {
+    const uid = this.resolveAuthenticatedUid();
+    const scopeId = typeof uid === 'string' && uid.trim()
+      ? `user:${uid.trim()}`
+      : this.localScopeId;
+    let scope = this.memoryScopes.get(scopeId);
+    if (!scope) {
+      scope = createMemoryScope();
+      this.memoryScopes.set(scopeId, scope);
+    }
+    return scope;
+  }
+
+  private get workingMemory() { return this.getScope().workingMemory; }
+  private get sessionMemory() { return this.getScope().sessionMemory; }
+  private get projectMemory() { return this.getScope().projectMemory; }
+  private get longTermMemory() { return this.getScope().longTermMemory; }
+  private get factMemory() { return this.getScope().factMemory; }
+  private get preferenceMemory() { return this.getScope().preferenceMemory; }
+  private get negativeMemory() { return this.getScope().negativeMemory; }
+  private get decisionMemory() { return this.getScope().decisionMemory; }
+  private get experienceMemory() { return this.getScope().experienceMemory; }
+  private get failureMemory() { return this.getScope().failureMemory; }
+  private get successMemory() { return this.getScope().successMemory; }
+  private get proceduralMemory() { return this.getScope().proceduralMemory; }
+  private get environmentMemory() { return this.getScope().environmentMemory; }
+  private get keywordIndex() { return this.getScope().keywordIndex; }
 
   public static getInstance(): MemoryEngine {
     if (!MemoryEngine.instance) {
@@ -126,6 +182,9 @@ export class MemoryEngine {
     try {
       const q = query(collection(db, 'memory'), where('userId', '==', uid));
       const snapshot = await getDocs(q);
+      // Auth may change while Firestore is in flight. Never merge one user's
+      // result into whichever identity happens to be active when the request ends.
+      if (auth?.currentUser?.uid !== uid) return;
       snapshot.forEach(doc => {
         const data = doc.data();
         const { category, key, value } = data;
@@ -333,6 +392,10 @@ export class MemoryEngine {
     const cleanText = rawText.replace(/\r\n/g, '\n').trim();
     if (!cleanText) return { chunksIngested: 0, totalTokens: 0 };
     const tenantOwnerId = requireTenantOwner(ownerUserId, 'Knowledge ingestion');
+    // Capture the initiating tenant's map before the first await. Resolving
+    // the getter later could otherwise write an in-flight tenant-A ingestion
+    // into tenant B's active scope after an account switch.
+    const tenantKeywordIndex = this.keywordIndex;
 
     // 2. Chunking (Fixed size with 50-token overlap)
     const words = cleanText.split(/\s+/);
@@ -366,7 +429,7 @@ export class MemoryEngine {
 
       // Only expose the BM25 chunk after vector ingestion succeeds.
       chunks.push(chunk);
-      this.keywordIndex.set(chunkId, chunk);
+      tenantKeywordIndex.set(chunkId, chunk);
       await qdrantPlatform.putKeywordChunk(chunk);
 
       start += (chunkSizeWords - overlapWords);
@@ -385,18 +448,23 @@ export class MemoryEngine {
   public async retrieveRAGContext(query: string, limit: number = 3, ownerUserId?: string): Promise<RAGSearchResult[]> {
     if (!query || !query.trim()) return [];
     const tenantOwnerId = requireTenantOwner(ownerUserId, 'Knowledge retrieval');
+    // Keep this retrieval bound to the scope that initiated it across awaits.
+    const tenantKeywordIndex = this.keywordIndex;
 
     // 1. Dense vector retrieval is preferred, but keyword retrieval remains
     // usable offline when an embedding provider or remote Qdrant is unavailable.
     let vectorResults: Awaited<ReturnType<typeof qdrantPlatform.search>> = [];
     let denseSearchError: unknown;
     try {
-      vectorResults = await qdrantPlatform.search(
-        'knowledge_base',
-        query,
-        limit * 2,
-        undefined,
-        undefined,
+      vectorResults = filterRagResultsForTenant(
+        await qdrantPlatform.search(
+          'knowledge_base',
+          query,
+          limit * 2,
+          undefined,
+          undefined,
+          tenantOwnerId
+        ),
         tenantOwnerId
       );
     } catch (error) {
@@ -410,7 +478,7 @@ export class MemoryEngine {
     const persistedKeywordChunks = await qdrantPlatform.getKeywordChunks(tenantOwnerId);
     const tenantKeywordChunks = new Map<string, DocumentChunk>();
 
-    this.keywordIndex.forEach(chunk => {
+    tenantKeywordIndex.forEach(chunk => {
       if (isOwnedByTenant(chunk, tenantOwnerId)) tenantKeywordChunks.set(chunk.chunkId, chunk);
     });
     persistedKeywordChunks.forEach(chunk => tenantKeywordChunks.set(chunk.chunkId, chunk));

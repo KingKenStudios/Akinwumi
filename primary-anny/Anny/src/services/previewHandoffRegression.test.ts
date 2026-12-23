@@ -188,8 +188,8 @@ test('ANNY Preview Handoff & Project Restoration Regression Tests (A - I)', asyn
 
     await Promise.all([pA, pB]);
 
-    const finalA = await projectPersistenceService.getProjectById(projA);
-    const finalB = await projectPersistenceService.getProjectById(projB);
+    const finalA = await projectPersistenceService.getProjectByIdForOwner(projA, 'user_1');
+    const finalB = await projectPersistenceService.getProjectByIdForOwner(projB, 'user_1');
 
     assert.ok(finalA);
     assert.ok(finalB);
@@ -235,8 +235,8 @@ test('ANNY Preview Handoff & Project Restoration Regression Tests (A - I)', asyn
     resolveA(true);
     await Promise.all([saveOpA, saveOpB]);
 
-    const finalA = await projectPersistenceService.getProjectById(projA);
-    const finalB = await projectPersistenceService.getProjectById(projB);
+    const finalA = await projectPersistenceService.getProjectByIdForOwner(projA, 'user_1');
+    const finalB = await projectPersistenceService.getProjectByIdForOwner(projB, 'user_1');
 
     assert.equal(finalA?.files['/src/A.tsx'], 'v2_updated');
     assert.equal(finalB?.files['/src/B.tsx'], 'v2_b');
@@ -288,8 +288,8 @@ test('ANNY Preview Handoff & Project Restoration Regression Tests (A - I)', asyn
     resolveFetchA(true);
     await Promise.all([saveA, saveB]);
 
-    const finalA = await projectPersistenceService.getProjectById(projA);
-    const finalB = await projectPersistenceService.getProjectById(projB);
+    const finalA = await projectPersistenceService.getProjectByIdForOwner(projA, 'user_1');
+    const finalB = await projectPersistenceService.getProjectByIdForOwner(projB, 'user_1');
 
     assert.ok(finalA);
     assert.ok(finalB);

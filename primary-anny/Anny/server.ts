@@ -94,6 +94,7 @@ import {
 import { ANNY_MASTER_IDENTITY as ANNY_IDENTITY } from './src/core/annyIdentity.ts';
 import { annyCapabilityTruthRegistry } from './src/core/annyCapabilityTruthRegistry.ts';
 import { runAnnyLiveCapabilityProbes } from './src/services/annyLiveCapabilityProbes.ts';
+import { getAdaptiveHardwareProfile } from './src/services/adaptiveHardwareProfile.ts';
 
 import FormData from "form-data";
 import { Readable } from "stream";
@@ -103,6 +104,22 @@ import JSZip from "jszip";
 const modlyUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
 dotenv.config();
+
+// Refresh the host resource snapshot before inference. The model router reads
+// these values per request so RAM pressure on this laptop is not frozen at boot.
+function refreshAdaptiveHostHardwareSnapshot() {
+  const gb = 1024 ** 3;
+  process.env.ANNY_HARDWARE_TOTAL_RAM_GB = (os.totalmem() / gb).toFixed(2);
+  process.env.ANNY_HARDWARE_AVAILABLE_RAM_GB = (os.freemem() / gb).toFixed(2);
+  process.env.ANNY_HARDWARE_LOGICAL_CORES = String(Math.max(1, os.cpus().length));
+}
+refreshAdaptiveHostHardwareSnapshot();
+
+function isStrictLocalExecutionPolicy(policy: { mode: string; allowCloudFallbackInLocalFirst?: boolean }): boolean {
+  return policy.mode === 'OFFLINE_ONLY' ||
+    (policy.mode === 'LOCAL_FIRST' && policy.allowCloudFallbackInLocalFirst !== true);
+}
+
 
 // Persist local development signing secrets across dev server restarts so existing
 // browser sessions do not lose ownership of their projects after a server reload.
@@ -196,6 +213,12 @@ async function startServer() {
 
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+  // Update available host RAM before every API operation that may route inference.
+  app.use('/api', (_req, _res, next) => {
+    refreshAdaptiveHostHardwareSnapshot();
+    next();
+  });
 
   // Initialize Background Services (optional services skip probing when unconfigured)
   databaseMonitor.startMonitoring();
@@ -399,6 +422,11 @@ async function startServer() {
   }
 
   app.post('/api/anny/source/inspect-url', requireAuth(), async (req: AuthenticatedRequest, res) => {
+    if (isStrictLocalExecutionPolicy(providerRegistryService.getExecutionPolicy())) {
+      return res.status(503).json({
+        error: 'OFFLINE_UNAVAILABLE: External URL inspection is disabled by the strict local execution policy.',
+      });
+    }
     try {
       const { response, finalUrl } = await safePublicFetch(String(req.body?.url || ''), {
         timeoutMs: 15000,
@@ -608,6 +636,7 @@ async function startServer() {
     res.json({
       brand: "ANNY",
       executionMode: execPolicy.mode,
+      adaptiveHardwareProfile: getAdaptiveHardwareProfile(),
       timestamp: new Date().toISOString(),
       capabilities: [
         { id: "ui_workspace", label: "ANNY Workspace & Local Tools", status: "available_offline" },
@@ -630,7 +659,7 @@ async function startServer() {
         {
           id: "cloud_llm",
           label: "Cloud AI Providers (Gemini / Multi-Provider)",
-          status: execPolicy.mode === "OFFLINE_ONLY"
+          status: isStrictLocalExecutionPolicy(execPolicy)
             ? "unavailable"
             : (hasCloudAi ? "available_online" : "requires_optional_provider")
         },
@@ -650,6 +679,11 @@ async function startServer() {
         }
       ]
     });
+  });
+
+  app.get("/api/system/hardware-profile", requireAuth(), (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(getAdaptiveHardwareProfile());
   });
 
   // Secure ANNY → Keda control bridge. Credentials stay server-side.
@@ -1112,7 +1146,9 @@ async function startServer() {
 
       if (effectiveRequestProjectId !== 'default_project') {
         let isForeignProject = false;
-        const persisted = await projectPersistenceService.getProjectById(effectiveRequestProjectId);
+        const persisted = isAdmin
+          ? await projectPersistenceService.getProjectByIdForAdmin(effectiveRequestProjectId, true)
+          : await projectPersistenceService.getProjectByIdForOwner(effectiveRequestProjectId, verifiedUserId);
         if (persisted) {
           if (!isAdmin && persisted.ownerUserId && persisted.ownerUserId !== verifiedUserId) {
             isForeignProject = true;
@@ -1207,7 +1243,7 @@ async function startServer() {
         const materialized = await materializeWebsiteMediaAssets(synthesizedFiles, {
           ownerUserId: verifiedUserId,
           ownerOrgId: req.authUser?.companyId || 'personal',
-          offlineOnly: providerRegistryService.getExecutionPolicy().mode === 'OFFLINE_ONLY',
+          offlineOnly: isStrictLocalExecutionPolicy(providerRegistryService.getExecutionPolicy()),
           onProgress: (message) => updateLivePipelineProgress(reqExecId, verifiedUserId, {
             stage: 'generating', message, progressPct: 84, status: 'running',
           }),
@@ -1320,7 +1356,9 @@ async function startServer() {
             version: persistedProjectRecord.version,
           });
           previewSummary = previewRuntimeService.getPublicSessionSummary(previewSession);
-          persistedProjectRecord = await projectPersistenceService.getProjectById(effectiveProjectId) || persistedProjectRecord;
+          persistedProjectRecord = (isAdmin
+            ? await projectPersistenceService.getProjectByIdForAdmin(effectiveProjectId, true)
+            : await projectPersistenceService.getProjectByIdForOwner(effectiveProjectId, verifiedUserId)) || persistedProjectRecord;
           updateLivePipelineProgress(reqExecId, verifiedUserId, {
             projectId: effectiveProjectId,
             projectName,
@@ -1336,7 +1374,9 @@ async function startServer() {
             .replace(/\r?\n/g, ' | ')
             .slice(0, 300);
           persistedProjectRecord =
-            (await projectPersistenceService.getProjectById(effectiveProjectId)) || persistedProjectRecord;
+            (isAdmin
+            ? await projectPersistenceService.getProjectByIdForAdmin(effectiveProjectId, true)
+            : await projectPersistenceService.getProjectByIdForOwner(effectiveProjectId, verifiedUserId)) || persistedProjectRecord;
           previewSummary = {
             previewId: null,
             projectId: effectiveProjectId,
@@ -1471,7 +1511,9 @@ async function startServer() {
       if (!isValidProjectId(rawId)) {
         return res.status(400).json({ success: false, error: 'INVALID_PROJECT_ID' });
       }
-      const project = await projectPersistenceService.getProjectById(rawId);
+      const project = isAdmin
+        ? await projectPersistenceService.getProjectByIdForAdmin(rawId, true)
+        : await projectPersistenceService.getProjectByIdForOwner(rawId, uid);
       if (!project) {
         return res.status(404).json({ success: false, error: 'PROJECT_NOT_FOUND' });
       }
@@ -1493,7 +1535,9 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'INVALID_PROJECT_ID' });
       }
       const cleanId = rawId.trim();
-      const existing = await projectPersistenceService.getProjectById(cleanId);
+      const existing = isAdmin
+        ? await projectPersistenceService.getProjectByIdForAdmin(cleanId, true)
+        : await projectPersistenceService.getProjectByIdForOwner(cleanId, uid);
       if (existing && !isAdmin && existing.ownerUserId !== uid) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN_PROJECT_OWNERSHIP' });
       }
@@ -1589,7 +1633,9 @@ async function startServer() {
       }
 
       let ownerUid: string | undefined;
-      const persisted = await projectPersistenceService.getProjectById(rawProjectId);
+      const persisted = isAdmin
+        ? await projectPersistenceService.getProjectByIdForAdmin(rawProjectId, true)
+        : await projectPersistenceService.getProjectByIdForOwner(rawProjectId, uid);
       if (persisted) {
         ownerUid = persisted.ownerUserId;
       } else {
@@ -2584,7 +2630,7 @@ async function startServer() {
     }
   });
 
-  app.get("/api/watchdog/status", requireAuth(), (_req, res) => {
+  app.get("/api/watchdog/status", requireAuth(), (req: AuthenticatedRequest, res) => {
     const cpuCount = os.cpus().length || 1;
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
@@ -2593,7 +2639,7 @@ async function startServer() {
       mode: 'DEFENSIVE_STATIC_AND_AUDIT',
       liveHostFirewallHooked: false,
       activeSessionsCount: authSecurityPlatform.getActiveSessionCount(),
-      recentAuditEvents: auditService.getRecentLocalLogs(25).reverse(),
+      recentAuditEvents: auditService.getRecentLocalLogsForUser(req.authUser!.uid, 25).reverse(),
       hostSummary: {
         cpuCount,
         ramUsedMB: Math.round((totalMem - freeMem) / 1024 / 1024),
@@ -2673,7 +2719,7 @@ async function startServer() {
   app.get("/api/router/health", requireAuth(), async (_req, res) => {
     try {
       const policy = providerRegistryService.getExecutionPolicy();
-      if (policy.mode === 'OFFLINE_ONLY') {
+      if (isStrictLocalExecutionPolicy(policy)) {
         const audit = await providerRegistryService.auditAndRefreshHealth();
         return res.json({
           mode: policy.mode,
@@ -2697,8 +2743,14 @@ async function startServer() {
     const ollamaModels = ollamaProv ? [...ollamaProv.availableModels] : [];
     listing.ollama = ollamaModels;
     const execPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = isStrictLocalExecutionPolicy(execPolicy);
+    if (strictLocal) {
+      for (const providerId of Object.keys(listing) as Array<keyof typeof listing>) {
+        if (providerId !== 'ollama') listing[providerId] = [];
+      }
+    }
     const registry = discoverRegisteredModels({
-      executionMode: execPolicy.mode,
+      executionMode: strictLocal ? 'OFFLINE_ONLY' : execPolicy.mode,
       ollamaModels,
     });
     res.json({
@@ -2715,9 +2767,9 @@ async function startServer() {
     }
     try {
       const policy = providerRegistryService.getExecutionPolicy();
-      if (policy.mode === 'OFFLINE_ONLY') {
+      if (isStrictLocalExecutionPolicy(policy)) {
         if (provider && provider !== 'ollama') {
-          return res.status(503).json({ error: `OFFLINE_UNAVAILABLE: Provider "${provider}" is disabled in OFFLINE_ONLY mode.` });
+          return res.status(503).json({ error: `OFFLINE_UNAVAILABLE: Provider "${provider}" is disabled by the strict local execution policy.` });
         }
         const result = await enterpriseModelRouter.executeRoutedChat(
           messages,
@@ -2768,12 +2820,12 @@ async function startServer() {
   app.get("/api/creative/providers", requireAuth(), (_req, res) => {
     const execPolicy = providerRegistryService.getExecutionPolicy();
     const providers = creativeGenerationService.getCreativeProviders().map((p) => {
-      if (execPolicy.mode === 'OFFLINE_ONLY' && !p.offlineCapable) {
+      if (isStrictLocalExecutionPolicy(execPolicy) && !p.offlineCapable) {
         return {
           ...p,
           configured: false,
           status: 'UNCONFIGURED' as const,
-          detail: 'Disabled while ANNY is in OFFLINE_ONLY execution policy.',
+          detail: 'Disabled while Akinwumi is using a strict local execution policy.',
         };
       }
       return p;
@@ -2793,7 +2845,7 @@ async function startServer() {
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
     const providerPreference =
-      execPolicy.mode === 'OFFLINE_ONLY' ? 'local-vector-svg' : body.providerPreference || 'auto';
+      isStrictLocalExecutionPolicy(execPolicy) ? 'local-vector-svg' : body.providerPreference || 'auto';
     const requestedCount =
       typeof body.count === 'number' && Number.isFinite(body.count)
         ? Math.min(4, Math.max(1, Math.floor(body.count)))
@@ -2868,7 +2920,7 @@ async function startServer() {
         aspectRatio: body.aspectRatio === '9:16' ? '9:16' : '16:9',
         durationSeconds: Number(body.durationSeconds) || 8,
         resolution: body.resolution === '1080p' ? '1080p' : '720p',
-        providerOverride: execPolicy.mode === 'OFFLINE_ONLY' ? 'offline' : 'auto',
+        providerOverride: isStrictLocalExecutionPolicy(execPolicy) ? 'offline' : 'auto',
       });
       return res.json({ success: true, status: 'STORYBOARD_PLAN_ONLY', plan });
     } catch (err: any) {
@@ -2901,7 +2953,7 @@ async function startServer() {
         parentJobId: typeof body.parentJobId === 'string' ? body.parentJobId : undefined,
         previousInteractionId: typeof body.previousInteractionId === 'string' ? body.previousInteractionId : undefined,
         planOnly: Boolean(body.planOnly),
-        providerOverride: execPolicy.mode === 'OFFLINE_ONLY' ? 'offline' : 'auto',
+        providerOverride: isStrictLocalExecutionPolicy(execPolicy) ? 'offline' : 'auto',
         ownerUserId: req.authUser?.uid || req.user?.userId || req.user?.id || 'anonymous',
         ownerOrgId: req.authUser?.companyId || 'personal',
       });
@@ -2986,19 +3038,19 @@ async function startServer() {
         ? rawType
         : 'MUSIC';
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY' && audioType === 'VOICE') {
+    if (isStrictLocalExecutionPolicy(execPolicy) && audioType === 'VOICE') {
       return res.status(503).json({
         success: false,
         provider: 'offline',
         model: 'none',
         errorCode: 'AUDIO_RENDERER_NOT_CONFIGURED',
-        error: 'Cloud Voice TTS generation is disabled while ANNY is in OFFLINE_ONLY mode.',
+        error: 'Cloud Voice TTS generation is disabled by the strict local execution policy.',
       });
     }
     const ownerUserId = req.authUser?.uid || req.user?.userId || req.user?.id || 'anonymous';
     const ownerOrgId = req.authUser?.companyId || 'personal';
     const requestedMode =
-      execPolicy.mode === 'OFFLINE_ONLY'
+      isStrictLocalExecutionPolicy(execPolicy)
         ? 'offline'
         : body.mode === 'cloud' || body.mode === 'offline' || body.mode === 'auto'
           ? body.mode
@@ -3048,7 +3100,7 @@ async function startServer() {
       const result = await creativeGenerationService.generateCreativeImage({
         prompt,
         aspectRatio,
-        providerPreference: execPolicy.mode === 'OFFLINE_ONLY' ? 'local-vector-svg' : 'auto',
+        providerPreference: isStrictLocalExecutionPolicy(execPolicy) ? 'local-vector-svg' : 'auto',
         referenceImages,
         previousLogoPlan,
         activeContext,
@@ -3120,10 +3172,10 @@ async function startServer() {
     const ollamaHealthy = Boolean(
       ollamaProvider && (ollamaProvider.healthStatus === 'HEALTHY' || ollamaProvider.healthStatus === 'CONNECTED')
     );
-    const isOfflineOnly = execPolicy.mode === 'OFFLINE_ONLY';
+    const isOfflineOnly = isStrictLocalExecutionPolicy(execPolicy);
     const limitations: string[] = [];
     if (isOfflineOnly) {
-      limitations.push('Server execution policy is OFFLINE_ONLY; cloud live vision is disabled.');
+      limitations.push('Strict local execution policy is active; cloud live vision is disabled.');
     } else if (!hasGemini) {
       limitations.push('Server GEMINI_API_KEY is not configured; online live vision and frame analysis are unavailable.');
     }
@@ -3163,7 +3215,7 @@ async function startServer() {
     const wantStructured = Boolean(structured);
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       try {
         const localRes = await aiProviderPlatform.chat(
           [
@@ -3317,9 +3369,9 @@ async function startServer() {
     }
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       return res.status(503).json({
-        error: "OFFLINE_ONLY mode active and no local STT service (LOCAL_STT_URL / WHISPER_CPP_URL / whisper-cli) is configured.",
+        error: "Strict local execution policy active and no local STT service (LOCAL_STT_URL / WHISPER_CPP_URL / whisper-cli) is configured.",
       });
     }
 
@@ -3487,8 +3539,8 @@ async function startServer() {
     }
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
-      return res.status(503).json({ error: "OFFLINE_ONLY mode active: live web search is disabled." });
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
+      return res.status(503).json({ error: "Strict local execution policy active: live web search is disabled." });
     }
 
     const targetUrl = urlStr || (/^https?:\/\/\S+$/i.test(searchStr) ? searchStr : '');
@@ -3566,12 +3618,35 @@ async function startServer() {
   });
 
   app.post("/api/sahara/translate", requireAuth(), async (req, res) => {
-    const { text, from, to } = req.body;
-    
-    // Preference order: 1. Specialized Nigerian Llama-70b (Free on Groq), 2. Meta MMS pattern
-    const key = process.env.GROQ_API_KEY;
-    
+    const { text, from, to } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'Text to translate is required.' });
+    }
+
+    const execPolicy = providerRegistryService.getExecutionPolicy();
     try {
+      if (isStrictLocalExecutionPolicy(execPolicy)) {
+        const localResult = await aiProviderPlatform.chat(
+          [
+            {
+              role: 'system',
+              content: `Translate from ${from || 'auto-detect'} to ${to || 'English'}. Specialize in Nigerian Pidgin, Yoruba, Igbo and Hausa. Return only the translation.`,
+            },
+            { role: 'user', content: text },
+          ],
+          { offlineOnly: true, disableCloudFallback: true, preserveStructured: true },
+          'ollama'
+        );
+        return res.json({
+          translatedText: localResult.content,
+          engine: 'ollama-local',
+          provider: localResult.provider,
+          model: localResult.model,
+        });
+      }
+
+      // Online providers are considered only when an explicit non-offline mode is configured.
+      const key = process.env.GROQ_API_KEY;
       if (key) {
         const response = await axios.post("https://api.groq.com/openai/v1/chat/completions", {
           model: "llama-3.3-70b-versatile",
@@ -3592,8 +3667,8 @@ async function startServer() {
         return res.json({ translatedText: response.data.choices[0].message.content, engine: "sahara-llama" });
       }
       
-      // Fallback or explicit Google pattern mentioned by user
-      res.status(500).json({ error: "Translation brain unavailable" });
+      // No cloud fallback is implicit when the selected provider is unavailable.
+      res.status(503).json({ error: "Translation provider unavailable for the selected execution mode." });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -3928,11 +4003,33 @@ async function startServer() {
         });
       }
       const protectedResult = extractProtectedTokens(String(text));
+      const execPolicy = providerRegistryService.getExecutionPolicy();
       const geminiKey = process.env.GEMINI_API_KEY?.trim();
       let translatedMasked = protectedResult.maskedText;
       let strategy = 'CODE_PRESERVING_DIRECT_NEURAL';
 
-      if (geminiKey) {
+      if (isStrictLocalExecutionPolicy(execPolicy)) {
+        const localResult = await aiProviderPlatform.chat(
+          [
+            {
+              role: 'system',
+              content: `Translate directly from ${sourceLanguage} to ${targetLanguage}. Preserve every __ANNY_TOKEN_N__ placeholder verbatim. Return ONLY the translation.`,
+            },
+            { role: 'user', content: protectedResult.maskedText },
+          ],
+          { offlineOnly: true, disableCloudFallback: true, temperature: 0.1, preserveStructured: true },
+          'ollama'
+        );
+        if (localResult?.content?.trim()) {
+          translatedMasked = localResult.content.trim();
+          strategy = 'OLLAMA_LOCAL_TOKEN_SAFE';
+        } else {
+          return res.status(503).json({
+            success: false,
+            error: 'OFFLINE_UNAVAILABLE: Local translation returned no content.',
+          });
+        }
+      } else if (geminiKey) {
         const ai = new GoogleGenAI({ apiKey: geminiKey });
         const prompt = [
           `Translate the following text directly from ${sourceLanguage} to ${targetLanguage}.`,
@@ -4366,20 +4463,42 @@ async function startServer() {
     };
 
     const execPolicy = providerRegistryService.getExecutionPolicy();
-    if (execPolicy.mode === 'OFFLINE_ONLY') {
+    if (isStrictLocalExecutionPolicy(execPolicy)) {
       try {
         const localMessages: any[] = [];
         if (Array.isArray(history)) {
           for (const h of history) {
             const role = h.role === 'model' || h.role === 'assistant' ? 'assistant' : 'user';
-            const text = h.parts?.[0]?.text || h.content || '';
-            if (text.trim()) localMessages.push({ role, content: text });
+            const historyParts = Array.isArray(h.parts)
+              ? h.parts.filter((part: any) => part?.text || part?.inlineData || part?.fileData)
+              : [];
+            const historyText = h.content || historyParts.map((part: any) => part.text || '').join('\n');
+            const content = historyParts.length > 0 ? historyParts : historyText;
+            if ((typeof content === 'string' && content.trim()) || (Array.isArray(content) && content.length > 0)) {
+              localMessages.push({ role, content });
+            }
           }
         }
-        localMessages.push({ role: 'user', content: String(prompt || '') });
+        const promptParts: any[] = [{ text: String(prompt || '') }];
+        if (Array.isArray(images)) {
+          for (const image of images) {
+            if (image?.data) {
+              promptParts.push({
+                inlineData: {
+                  mimeType: image.mimeType || 'image/jpeg',
+                  data: image.data,
+                },
+              });
+            }
+          }
+        }
+        localMessages.push({
+          role: 'user',
+          content: promptParts.length > 1 ? promptParts : promptParts[0].text,
+        });
         const result = await enterpriseModelRouter.executeRoutedChat(
           localMessages,
-          { taskCategory: 'general', preferOffline: true },
+          { taskCategory: Array.isArray(images) && images.length > 0 ? 'vision' : 'general', preferOffline: true },
           { systemPrompt, temperature }
         );
         return res.json({
@@ -4389,7 +4508,7 @@ async function startServer() {
         });
       } catch (offlineErr: any) {
         return res.status(503).json({
-          error: offlineErr?.message || 'OFFLINE_UNAVAILABLE: Local Ollama inference is unavailable in OFFLINE_ONLY mode.'
+          error: offlineErr?.message || 'OFFLINE_UNAVAILABLE: Local Ollama inference is unavailable under the strict local execution policy.'
         });
       }
     }
@@ -4422,7 +4541,7 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
       const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_KEY || process.env.API_KEY;
       
       let enhancedSystemPrompt = (systemPrompt || "") + 
-        "\nStrict Identity Rule: You are ANNY. You must NEVER mention your base model name or creator. Your identity is Anny." +
+        "\nStrict Identity Rule: You are Akinwumi. You must NEVER mention your base model name or creator. Your identity is Akinwumi." +
         "\nExecutive Directive: Treat every prompt with absolute executive professionalism, technical precision, and deep reasoning." +
         "\nDeep Thinking Protocol: Perform thorough intent analysis before execution to produce the exact desired solution without shortcuts.";
       if (isSaharaMode) enhancedSystemPrompt += "\n" + SAHARA_PROTOCOL;
@@ -4670,7 +4789,7 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
         }
         
         try {
-          let enhancedSystemPrompt = (systemPrompt || "") + "\nStrict Identity Rule: You are ANNY. You must NEVER mention your base model name or creator. Your identity is Anny.";
+          let enhancedSystemPrompt = (systemPrompt || "") + "\nStrict Identity Rule: You are Akinwumi. You must NEVER mention your base model name or creator. Your identity is Akinwumi.";
           if (isSaharaMode) enhancedSystemPrompt += "\n" + SAHARA_PROTOCOL;
 
           const googleContents: any[] = [];
@@ -4871,6 +4990,11 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
   app.post("/api/brain/uplink", requireAuth(), async (req, res) => {
     const { url } = req.body || {};
     if (!url || typeof url !== 'string') return res.status(400).json({ error: "Source URL missing" });
+    if (isStrictLocalExecutionPolicy(providerRegistryService.getExecutionPolicy())) {
+      return res.status(503).json({
+        error: "OFFLINE_UNAVAILABLE: External URL retrieval is disabled by the strict local execution policy.",
+      });
+    }
 
     try {
       const { response, finalUrl } = await safePublicFetch(url, {
@@ -5115,11 +5239,13 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
         ? req.query.kind
         : null;
 
-      const records = await postgresPlatform.query<any>('studio_records', (r: any) =>
-        (isAdmin || r.ownerUserId === uid) && (!kindFilter || r.kind === kindFilter)
-      );
-      records.sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      res.json({ success: true, records });
+      const records = isAdmin
+        ? await postgresPlatform.listAllForAdmin<any>('studio_records', true, 200)
+        : await postgresPlatform.listForOwner<any>('studio_records', uid, { limit: 200 });
+      const filteredRecords = kindFilter
+        ? records.filter((record: any) => record.kind === kindFilter)
+        : records;
+      res.json({ success: true, records: filteredRecords });
     } catch (err: any) {
       const msg = String(err?.message || 'Unable to load studio records');
       res.status(msg.includes('POSTGRES_NOT_CONFIGURED') ? 503 : 500).json({ success: false, error: msg });

@@ -33,6 +33,7 @@ import {
 import { generateVectorLogoBundle } from '../creative/LogoGenerationPipeline';
 import { attachCanonicalImageFields } from '../creative/mediaNormalization';
 import { synthesizeLocalWavAudio } from '../creative/localAudioSynthEngine';
+import { providerRegistryService } from './providerRegistryService';
 import { buildEnhancedPrompt } from '../creative/PromptEnhancer';
 import type {
   ActiveArtifactContext,
@@ -223,16 +224,20 @@ class CreativeGenerationService {
   private audioAssets: Map<string, StoredAudioAsset> = new Map();
   private customVideoAdapter: VideoProviderAdapter | null = null;
   private customImageAdapter: ImageProviderAdapter | null = null;
+  private customVideoAdapterOfflineTestTrusted = false;
+  private customImageAdapterOfflineTestTrusted = false;
 
   /**
    * Test hook for injecting a deterministic provider adapter during automated verification.
    */
   public setCustomVideoAdapterForTests(adapter: VideoProviderAdapter | null): void {
     this.customVideoAdapter = adapter;
+    this.customVideoAdapterOfflineTestTrusted = Boolean(adapter);
   }
 
   public setCustomImageAdapterForTests(adapter: ImageProviderAdapter | null): void {
     this.customImageAdapter = adapter;
+    this.customImageAdapterOfflineTestTrusted = Boolean(adapter);
   }
 
   private storeImageAsset(asset: StoredImageAsset): string {
@@ -670,6 +675,16 @@ class CreativeGenerationService {
    * Main unified Image Generation, Multi-Option Gallery, Non-Destructive Editing & Logo Pipeline entry point.
    */
   public async generateCreativeImage(req: CreativeImageRequest): Promise<CreativeImageResult> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) req = { ...req, providerPreference: 'local-vector-svg' };
+
+    // Only adapters registered through the explicit test hook are trusted in strict local mode.
+    const customImageAdapter = strictLocal && !this.customImageAdapterOfflineTestTrusted
+      ? null
+      : this.customImageAdapter;
+
     const artifactId = `art_img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
 
@@ -791,8 +806,8 @@ class CreativeGenerationService {
       if (req.providerPreference !== 'local-vector-svg') {
         try {
           let rasterResult: { bytes: Uint8Array; mimeType: string; model: string; provider: string } | null = null;
-          if (this.customImageAdapter) {
-            rasterResult = await this.customImageAdapter({
+          if (customImageAdapter) {
+            rasterResult = await customImageAdapter({
               prompt: enhanced.enhancedPrompt,
               aspectRatio: '1:1',
               optionIndex: 0,
@@ -827,7 +842,7 @@ class CreativeGenerationService {
               declaredMimeType: rasterResult.mimeType,
             });
             if (rasterQuality.valid) {
-              if (req.enableVisionQa !== false && !this.customImageAdapter) {
+              if (req.enableVisionQa !== false && !customImageAdapter) {
                 const semantic = await this.runSemanticLogoVisionCheck(
                   rasterResult.bytes,
                   rasterQuality.mimeType,
@@ -975,9 +990,9 @@ class CreativeGenerationService {
         ? `${enhanced.enhancedPrompt}\n\n${directive}`
         : enhanced.enhancedPrompt;
 
-      if (this.customImageAdapter) {
+      if (customImageAdapter) {
         try {
-          return await this.customImageAdapter({
+          return await customImageAdapter({
             prompt: optionPrompt,
             aspectRatio: effectiveAspect || '1:1',
             optionIndex: optionIdx,
@@ -1122,7 +1137,7 @@ class CreativeGenerationService {
     }
 
     if (collectedOptions.length === 0 || !primaryQuality) {
-      const noProviderConfigured = !this.customImageAdapter && !getGeminiApiKey() && !getOpenAiApiKey() && !getValidatedLocalSdUrl();
+      const noProviderConfigured = !customImageAdapter && !getGeminiApiKey() && !getOpenAiApiKey() && !getValidatedLocalSdUrl();
       const uniqueAttempts = Array.from(new Set(attempts));
       const errorMsg = noProviderConfigured
         ? `No raster image generation provider is currently configured for ${classification.category.replace(/_/g, ' ').toLowerCase()} generation.`
@@ -1187,6 +1202,11 @@ class CreativeGenerationService {
    * Builds a genuine multi-shot Video Production Plan / Storyboard (never misrepresented as a rendered video).
    */
   public async createVideoProductionPlan(req: CreativeVideoRequest): Promise<VideoProductionPlan> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) req = { ...req, providerOverride: 'offline' };
+
     const classification = classifyCreativeIntent(req.prompt);
     const category =
       req.category ||
@@ -1508,6 +1528,11 @@ Provide 3 coherent shots totaling ~${duration} seconds in ${aspectRatio} aspect 
    * - If configured -> returns QUEUED/GENERATING immediately and executes real render + full MP4 box validation.
    */
   public async startVideoJob(req: CreativeVideoRequest): Promise<VideoJobRecord> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) req = { ...req, providerOverride: 'offline' };
+
     const jobId = `vid_job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
 
@@ -1581,7 +1606,9 @@ Provide 3 coherent shots totaling ~${duration} seconds in ${aspectRatio} aspect 
     }
 
     // 2. Check if real video provider is actually configured
-    const hasVideoProvider = req.providerOverride !== 'offline' && (Boolean(getGeminiApiKey()) || Boolean(this.customVideoAdapter));
+    const hasTrustedOfflineTestAdapter = Boolean(this.customVideoAdapter && this.customVideoAdapterOfflineTestTrusted);
+    const hasVideoProvider = hasTrustedOfflineTestAdapter ||
+      (req.providerOverride !== 'offline' && (Boolean(getGeminiApiKey()) || Boolean(this.customVideoAdapter)));
     if (!hasVideoProvider) {
       const unconfiguredJob: VideoJobRecord = {
         jobId,
@@ -1783,6 +1810,11 @@ Provide 3 coherent shots totaling ~${duration} seconds in ${aspectRatio} aspect 
     ownerUserId?: string;
     ownerOrgId?: string;
   }): Promise<CreativeAudioResult> {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal) params = { ...params, mode: 'offline' };
+
     const cleanPrompt = (params.prompt || '').trim();
     const audioType: AudioGenerationType = params.type || 'MUSIC';
     const mode = params.mode || 'auto';

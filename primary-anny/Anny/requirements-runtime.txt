@@ -1,0 +1,6 @@
+# Minimal Python runtime dependencies for local hardware profiling and Ollama orchestration.
+# These packages are free/open-source and do not download AI models or contact cloud AI providers.
+psutil==5.9.8
+pydantic==2.7.2
+ollama==0.2.1
+requests==2.32.3

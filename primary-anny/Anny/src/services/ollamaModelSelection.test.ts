@@ -51,6 +51,9 @@ test('model router only treats an exact discovered Ollama model as installed', (
 test('vision support is inferred only for known vision model families', () => {
   assert.equal(isOllamaVisionModel('llava:7b'), true);
   assert.equal(isOllamaVisionModel('qwen2.5-vl:7b'), true);
+  assert.equal(isOllamaVisionModel('qwen2.5vl:7b'), true);
+  assert.equal(isOllamaVisionModel('gemma3:4b'), true);
+  assert.equal(isOllamaVisionModel('mistral-small3.1:24b'), true);
   assert.equal(isOllamaVisionModel('moondream:latest'), true);
   assert.equal(isOllamaVisionModel('qwen2.5-coder:7b'), false);
 });

@@ -74,7 +74,7 @@ test('offline local persistence failures are not silently downgraded to volatile
   });
 
   await assert.rejects(
-    () => platform.upsertDocument('knowledge_base', 'Must be persisted', {}, [1, 0]),
+    () => platform.upsertDocument('knowledge_base', 'Must be persisted', { metadata: { ownerUserId: 'user-a' } }, [1, 0]),
     /storage quota unavailable/
   );
   const health = await platform.checkHealth();

@@ -249,6 +249,6 @@ test('Part G: Website/App Synthesizer + Validator + Studio persistence work toge
     payload: { floors: 2 },
   });
   assert.ok(inserted.id);
-  const queried = await postgresPlatform.query<any>('studio_records', (r: any) => r.id === inserted.id);
-  assert.equal(queried.length, 1);
+  const queried = await postgresPlatform.listForOwner<any>('studio_records', 'qa_test', { limit: 20 });
+  assert.equal(queried.filter((record: any) => record.id === inserted.id).length, 1);
 });

@@ -11,6 +11,8 @@ export type OrganizationScope = 'global' | 'king_ken_studios' | 'keda' | 'univer
 export interface CanonicalExecutionContext {
   projectId: string;
   sessionId: string;
+  /** Server-verified authenticated principal; never populate from client-supplied owner IDs. */
+  authenticatedUserId?: string;
   organizationId?: OrganizationScope;
   permissions?: string[];
   securityScope?: 'public' | 'internal' | 'confidential' | 'restricted';

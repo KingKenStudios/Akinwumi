@@ -109,3 +109,48 @@ test('private vector search rejects whitespace, control characters and oversized
     /SESSION_SCOPE_INVALID/
   );
 });
+
+
+test('private vector writes require a valid tenant and conversation session scope', async () => {
+  const platform = new QdrantPlatform({
+    getConfig: () => ({ qdrantUrl: '', qdrantApiKey: undefined }),
+    embed: async () => [1, 0]
+  });
+
+  await assert.rejects(
+    () => platform.upsertDocument('knowledge_base', 'missing owner', {}, [1, 0]),
+    /MEMORY_OWNER_SCOPE_REQUIRED/
+  );
+  await assert.rejects(
+    () => platform.upsertDocument('knowledge_base', 'invalid owner', {
+      metadata: { ownerUserId: 'tenant\u0000a' }
+    }, [1, 0]),
+    /MEMORY_OWNER_SCOPE_INVALID/
+  );
+  await assert.rejects(
+    () => platform.upsertDocument('conversation_memory', 'missing owner', {
+      sessionId: 'session-a'
+    }, [1, 0]),
+    /MEMORY_OWNER_SCOPE_REQUIRED/
+  );
+  await assert.rejects(
+    () => platform.upsertDocument('conversation_memory', 'missing session', {
+      metadata: { ownerUserId: 'tenant-a' }
+    }, [1, 0]),
+    /SESSION_SCOPE_REQUIRED/
+  );
+  await assert.rejects(
+    () => platform.upsertDocument('conversation_memory', 'invalid session', {
+      sessionId: 'session\u0000a',
+      metadata: { ownerUserId: 'tenant-a' }
+    }, [1, 0]),
+    /SESSION_SCOPE_INVALID/
+  );
+
+  const stored = await platform.upsertDocument('conversation_memory', 'valid scoped memory', {
+    sessionId: ' session-a ',
+    metadata: { ownerUserId: ' tenant-a ' }
+  }, [1, 0]);
+  assert.equal(stored.payload.sessionId, 'session-a');
+  assert.equal(stored.payload.metadata?.ownerUserId, 'tenant-a');
+});
