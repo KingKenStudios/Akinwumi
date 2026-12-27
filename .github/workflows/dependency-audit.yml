@@ -18,7 +18,7 @@ on:
       - "scripts/ci/audit-threshold.mjs"
       - "scripts/ci/audit-threshold.test.mjs"
   schedule:
-    - cron: "41 3 * * 1"
+    - cron: "41 3 * * *"
   workflow_dispatch:
 
 permissions:
