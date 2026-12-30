@@ -7,7 +7,7 @@ AKINWUMI is an offline-first, online-capable, local-model-capable, provider-inde
 ## Repository Layout
 
 - `/` — Root Node.js / npm workspace compatible with Google AI Studio Build (`package.json`, `index.html`, `src/main.tsx`, `vite.config.ts`, `tsconfig.json`, `metadata.json`, `.env.example`)
-- `/primary-anny/` — Primary AKINWUMI application (frontend shell, backend Express server in `primary-anny/Akinwumi/server.ts`, services, core intelligence modules, static assets, Firebase rules, and Docker Compose stack)
+- `/primary-anny/` — Primary Akinwumi application (frontend shell, backend Express server, services, core intelligence modules, static assets, Firebase rules, and Docker Compose stack). The existing source directory layout is retained for compatibility; use the root npm scripts rather than hard-coding internal source paths.
 - `/reference-anny/` — Preserved read-only reference archive for comparison and audit traceability
 - `/documentation/` — Architecture baselines, consolidation runbooks, and security review records
 
