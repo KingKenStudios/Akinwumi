@@ -107,7 +107,7 @@ export default function ModelsPage(): JSX.Element {
     const pathParts = parsedUrl.pathname.split('/').filter(Boolean)
     const owner = pathParts[0] || ''
     const rawRepository = pathParts[1] || ''
-    const repository = rawRepository.replace(/\\.git$/i, '')
+    const repository = rawRepository.replace(/\.git$/i, '')
     const validOwner = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner)
     const validRepository = /^[A-Za-z0-9_.-]+$/.test(repository) && repository !== '.' && repository !== '..'
     if (
