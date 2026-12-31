@@ -97,10 +97,38 @@ export default function ModelsPage(): JSX.Element {
   async function handleGHInstall() {
     const url = ghUrl.trim()
     if (!url) { setGhErr('GitHub URL required'); return }
-    if (!url.includes('github.com')) { setGhErr('Must be a GitHub URL'); return }
+    let parsedUrl: URL
+    try {
+      parsedUrl = new URL(url)
+    } catch {
+      setGhErr('Enter a valid HTTPS GitHub repository URL.')
+      return
+    }
+    const pathParts = parsedUrl.pathname.split('/').filter(Boolean)
+    const owner = pathParts[0] || ''
+    const rawRepository = pathParts[1] || ''
+    const repository = rawRepository.replace(/\.git$/i, '')
+    const validOwner = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner)
+    const validRepository = /^[A-Za-z0-9_.-]+$/.test(repository) && repository !== '.' && repository !== '..'
+    if (
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname.toLowerCase() !== 'github.com' ||
+      parsedUrl.username ||
+      parsedUrl.password ||
+      parsedUrl.port ||
+      parsedUrl.search ||
+      parsedUrl.hash ||
+      pathParts.length !== 2 ||
+      !validOwner ||
+      !validRepository
+    ) {
+      setGhErr('Enter a valid HTTPS GitHub repository URL in the form github.com/owner/repository.')
+      return
+    }
+    const normalizedUrl = \`https://github.com/\${owner}/\${repository}\`
     setGhErr(null)
     clearInstall()
-    const result = await installFromGH(url)
+    const result = await installFromGH(normalizedUrl)
     if (result.success) {
       setShowGHForm(false)
       setGhUrl('')
