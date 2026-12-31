@@ -103,8 +103,8 @@ export function sanitizeAndValidateSvg(rawSvg: string): {
     'link', 'meta', 'base', 'style', 'animate', 'animatemotion',
     'animatetransform', 'set', 'discard'
   ]);
-  const tagPattern = /<\\s*([a-z][a-z0-9:-]*)\\b([^>]*)>/gi;
-  const attributePattern = /(?:^|\\s)([^\\s"'<>/=]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g;
+  const tagPattern = /<\s*([a-z][a-z0-9:-]*)\b([^>]*)>/gi;
+  const attributePattern = /(?:^|\s)([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
   let unsafeMarkup = /<!doctype|<!entity/i.test(svg);
   for (const tagMatch of svg.matchAll(tagPattern)) {
     const tagName = tagMatch[1].toLowerCase();
@@ -124,7 +124,7 @@ export function sanitizeAndValidateSvg(rawSvg: string): {
         unsafeMarkup = true;
         break;
       }
-      if (name === 'style' && /url\\s*\\(|expression\\s*\\(|@import|-moz-binding/i.test(value)) {
+      if (name === 'style' && /url\s*\(|expression\s*\(|@import|-moz-binding/i.test(value)) {
         unsafeMarkup = true;
         break;
       }
