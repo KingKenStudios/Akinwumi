@@ -357,4 +357,18 @@ test('imageDownloadService rejects HTML/JSON/empty payloads, handles expired-URL
   });
   assert.equal(svgPrepared.ok, false);
   assert.match(svgPrepared.error || '', /unsafe|active content|external references/i);
+
+  const unsafeVariants = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><svg:script xmlns:svg="http://www.w3.org/2000/svg">alert(1)</svg:script><rect width="512" height="512"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect style="fill:url(https://attacker.example/image)" width="512" height="512"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect svg:onload="alert(1)" width="512" height="512"/></svg>',
+  ];
+  for (const [index, unsafeSvg] of unsafeVariants.entries()) {
+    const rejected = await prepareVerifiedImageDownload({
+      url: 'data:image/svg+xml;base64,' + bytesToBase64(new TextEncoder().encode(unsafeSvg)),
+      title: 'Unsafe Vector Variant',
+      index: index + 1,
+    });
+    assert.equal(rejected.ok, false);
+  }
 });
