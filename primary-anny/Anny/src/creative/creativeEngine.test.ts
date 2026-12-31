@@ -212,18 +212,20 @@ test('5. ImageQualityValidator validates PNG/SVG headers, rejects corrupt/HTML/m
 
   // Empty buffer must FAIL
   const empty = validateImageAsset({ bytes: new Uint8Array(0), declaredMimeType: 'image/png' });
-  assert.equal(empty.valid, false  // Benign SVG is accepted unchanged.
-  const safeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="100" height="100" fill="#D4AF37" /></svg>`;
+  assert.equal(empty.valid, false);
+
+  // Benign SVG is accepted unchanged.
+  const safeSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"200\"><rect width=\"100\" height=\"100\" fill=\"#D4AF37\" /></svg>";
   const accepted = sanitizeAndValidateSvg(safeSvg);
   assert.equal(accepted.valid, true);
   assert.equal(accepted.sanitizedSvg, safeSvg);
 
   // Active SVG content is rejected in full; no partial rewrite is returned.
-  const maliciousSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" onload="alert(1)"><script>fetch('https://evil.test')</script><foreignObject><div>xss</div></foreignObject><a href="javascript:alert(2)"><rect width="100" height="100" onclick="steal()" fill="#D4AF37" /></a></svg>`;
+  const maliciousSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\" onload=\"alert(1)\"><script>fetch('https://evil.test')</script><foreignObject><div>xss</div></foreignObject><a href=\"javascript:alert(2)\"><rect width=\"100\" height=\"100\" onclick=\"steal()\" fill=\"#D4AF37\" /></a></svg>";
   const rejected = sanitizeAndValidateSvg(maliciousSvg);
   assert.equal(rejected.valid, false);
   assert.equal(rejected.sanitizedSvg, '');
-  assert.ok(rejected.errors.some((e) => e.includes('active content')));'));
+  assert.ok(rejected.errors.some((e) => e.includes('active content')));
 
   // Duplicate detection works
   const seen = new Set([pngReport.sha256]);
