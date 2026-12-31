@@ -37,7 +37,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
     "amqplib": "^2.4.1",
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "buffer": "^6.0.3",
     "cheerio": "^1.2.0",
     "clsx": "^2.1.1",
@@ -80,6 +80,8 @@
     "vite": "^8.3.8"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.14.7"
+    "@grpc/grpc-js": "^1.14.7",
+    "cross-spawn": "^7.1.1",
+    "websocket-driver": "^0.8.3"
   }
 }
