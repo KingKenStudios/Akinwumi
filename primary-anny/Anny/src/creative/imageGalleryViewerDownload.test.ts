@@ -318,8 +318,14 @@ test('imageDownloadService rejects HTML/JSON/empty payloads, handles expired-URL
     },
     {
       fetcher: async (u) => {
-        if (u.includes('expired.example.com')) {
-          return new Response('Gone', { status: 410 });
+        let requestHostname = ''
+        try {
+          requestHostname = new URL(u, 'https://example.com').hostname.toLowerCase()
+        } catch {
+          requestHostname = ''
+        }
+        if (requestHostname === 'expired.example.com') {
+          return new Response('Gone', { status: 410 })
         }
         return new Response(pngBytes, {
           status: 200,
