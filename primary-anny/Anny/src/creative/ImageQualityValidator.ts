@@ -108,23 +108,26 @@ export function sanitizeAndValidateSvg(rawSvg: string): {
   let unsafeMarkup = /<!doctype|<!entity/i.test(svg);
   for (const tagMatch of svg.matchAll(tagPattern)) {
     const tagName = tagMatch[1].toLowerCase();
-    if (unsafeSvgTags.has(tagName)) {
+    const localTagName = tagName.split(':').pop() || tagName;
+    if (unsafeSvgTags.has(localTagName)) {
       unsafeMarkup = true;
       break;
     }
     const attributes = tagMatch[2] || '';
     for (const attributeMatch of attributes.matchAll(attributePattern)) {
       const name = attributeMatch[1].toLowerCase();
+      const localName = name.split(':').pop() || name;
       const value = (attributeMatch[2] ?? attributeMatch[3] ?? attributeMatch[4] ?? '').trim();
-      if (name.startsWith('on')) {
+      if (localName.startsWith('on')) {
         unsafeMarkup = true;
         break;
       }
-      if ((name === 'href' || name === 'xlink:href' || name === 'src') && !value.startsWith('#')) {
+      if ((localName === 'href' || localName === 'src') && !value.startsWith('#')) {
         unsafeMarkup = true;
         break;
       }
-      if (name === 'style' && /url\s*\(|expression\s*\(|@import|-moz-binding/i.test(value)) {
+      // Reject style attributes entirely; CSS escaping can disguise active URL references.
+      if (localName === 'style') {
         unsafeMarkup = true;
         break;
       }
