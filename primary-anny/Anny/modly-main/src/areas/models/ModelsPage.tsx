@@ -125,7 +125,7 @@ export default function ModelsPage(): JSX.Element {
       setGhErr('Enter a valid HTTPS GitHub repository URL in the form github.com/owner/repository.')
       return
     }
-    const normalizedUrl = \`https://github.com/\${owner}/\${repository}\`
+    const normalizedUrl = `https://github.com/${owner}/${repository}`
     setGhErr(null)
     clearInstall()
     const result = await installFromGH(normalizedUrl)
