@@ -49,6 +49,9 @@ export class AuthSecurityPlatform {
 
   // Password Hashing (PBKDF2/SHA-512 with 120,000 iterations for v2; supports legacy 1000 iter)
   public hashPassword(password: string): string {
+    if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+      throw new Error('PASSWORD_INVALID: Password must contain between 1 and 1024 characters.');
+    }
     const salt = crypto.randomBytes(16).toString('hex');
     const iterations = 120000;
     const hash = crypto.pbkdf2Sync(password, salt, iterations, 64, 'sha512').toString('hex');
@@ -56,32 +59,33 @@ export class AuthSecurityPlatform {
   }
 
   public verifyPassword(password: string, combinedHash: string): boolean {
-    if (!combinedHash || typeof combinedHash !== 'string') return false;
+    if (typeof password !== 'string' || password.length === 0 || password.length > 1024 || typeof combinedHash !== 'string' || combinedHash.length > 512) return false;
 
-    // v2 format: v2$iterations$salt$hash
+    // Accept only canonical, bounded work factors and fixed-length encodings.
     if (combinedHash.startsWith('v2$')) {
       const parts = combinedHash.split('$');
-      if (parts.length !== 4) return false;
-      const iterations = parseInt(parts[1], 10);
+      if (parts.length !== 4 || !/^\d+$/.test(parts[1])) return false;
+      const iterations = Number(parts[1]);
       const salt = parts[2];
       const expectedHash = parts[3];
-      if (isNaN(iterations) || iterations < 10000 || !salt || !expectedHash) return false;
+      if (!Number.isSafeInteger(iterations) || iterations < 10_000 || iterations > 1_000_000 ||
+          !/^[a-f0-9]{32}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(expectedHash)) return false;
 
       const candidateHash = crypto.pbkdf2Sync(password, salt, iterations, 64, 'sha512').toString('hex');
       const candBuf = Buffer.from(candidateHash, 'hex');
       const expBuf = Buffer.from(expectedHash, 'hex');
-      if (candBuf.length !== expBuf.length) return false;
-      return crypto.timingSafeEqual(candBuf, expBuf);
+      return candBuf.length === expBuf.length && crypto.timingSafeEqual(candBuf, expBuf);
     }
 
-    // Legacy format: salt:hash (1000 iterations)
-    const [salt, originalHash] = combinedHash.split(':');
-    if (!salt || !originalHash) return false;
+    // Legacy format remains readable, but malformed values cannot trigger PBKDF2.
+    const parts = combinedHash.split(':');
+    if (parts.length !== 2) return false;
+    const [salt, originalHash] = parts;
+    if (!/^[a-f0-9]{32}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(originalHash)) return false;
     const hash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
     const candBuf = Buffer.from(hash, 'hex');
     const expBuf = Buffer.from(originalHash, 'hex');
-    if (candBuf.length !== expBuf.length) return false;
-    return crypto.timingSafeEqual(candBuf, expBuf);
+    return candBuf.length === expBuf.length && crypto.timingSafeEqual(candBuf, expBuf);
   }
 
   // AES-256 GCM Authenticated Encryption & Decryption (with legacy CBC backward compatibility)
@@ -112,29 +116,37 @@ export class AuthSecurityPlatform {
     if (!isStrongSecuritySecret(config.encryptionKey)) {
       throw new Error('SECURITY_SECRET_INVALID: ENCRYPTION_KEY is missing, empty, or insufficiently strong.');
     }
-
-    // Modern v2 GCM decryption
-    if (ciphertext.startsWith('v2:')) {
-      const parts = ciphertext.split(':');
-      if (parts.length === 5) {
-        const salt = Buffer.from(parts[1], 'hex');
-        const iv = Buffer.from(parts[2], 'hex');
-        const authTag = Buffer.from(parts[3], 'hex');
-        const encrypted = parts[4];
-        const key = crypto.scryptSync(config.encryptionKey, salt, 32);
-        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-        decipher.setAuthTag(authTag);
-        let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-        decrypted += decipher.final('utf8');
-        return decrypted;
-      }
+    if (typeof ciphertext !== 'string' || ciphertext.length > 131200) {
+      throw new Error('ENCRYPTED_SECRET_INVALID: Ciphertext is missing or exceeds the 64 KiB payload limit.');
     }
 
-    // Legacy CBC decryption fallback
+    // Authenticated v2 envelopes must never fall through to legacy CBC.
+    if (ciphertext.startsWith('v2:')) {
+      const parts = ciphertext.split(':');
+      if (parts.length !== 5 || !/^[a-f0-9]{32}$/i.test(parts[1]) ||
+          !/^[a-f0-9]{24}$/i.test(parts[2]) || !/^[a-f0-9]{32}$/i.test(parts[3]) ||
+          !/^(?:[a-f0-9]{2})*$/i.test(parts[4])) {
+        throw new Error('ENCRYPTED_SECRET_INVALID: Malformed AES-256-GCM envelope.');
+      }
+      const salt = Buffer.from(parts[1], 'hex');
+      const iv = Buffer.from(parts[2], 'hex');
+      const authTag = Buffer.from(parts[3], 'hex');
+      const encrypted = parts[4];
+      const key = crypto.scryptSync(config.encryptionKey, salt, 32);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(authTag);
+      let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+      decrypted += decipher.final('utf8');
+      return decrypted;
+    }
+
+    // Strictly validate the legacy CBC envelope before invoking the cipher.
+    if (!/^[a-f0-9]{32}$/i.test(ivHex) || !/^(?:[a-f0-9]{2})+$/i.test(ciphertext)) {
+      throw new Error('ENCRYPTED_SECRET_INVALID: Malformed legacy AES-CBC envelope.');
+    }
     const key = crypto.scryptSync(config.encryptionKey, 'salt', 32);
     const iv = Buffer.from(ivHex, 'hex');
     const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-
     let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
     return decrypted;

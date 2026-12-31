@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { envConfigService } from './envConfigService';
+import { estimateLocalModelRamGb, filterLocalModelsByBudget, getAdaptiveHardwareProfile } from './adaptiveHardwareProfile';
 
 export interface OllamaModelInfo {
   name: string;
@@ -23,6 +24,38 @@ export interface OllamaDiscoveryResult {
   inferenceTestPassed: boolean;
   latencyMs: number;
   error?: string;
+}
+
+export function isTrustedLanOllamaEndpoint(endpoint: string): boolean {
+  try {
+    const parsed = new URL(String(endpoint || '').trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (isLocalOllamaEndpoint(endpoint) || host.endsWith('.local')) return true;
+
+    const octets = host.split('.').map(part => Number(part));
+    if (octets.length === 4 && octets.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) {
+      const [a, b] = octets;
+      return a === 10 ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 169 && b === 254);
+    }
+
+    return host.includes(':') && (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:'));
+  } catch {
+    return false;
+  }
+}
+
+export function isLocalOllamaEndpoint(endpoint: string): boolean {
+  try {
+    const parsed = new URL(String(endpoint || '').trim());
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return ['localhost', '127.0.0.1', '::1'].includes(host);
+  } catch {
+    return false;
+  }
 }
 
 export function isOllamaChatModel(modelName: string): boolean {
@@ -58,8 +91,13 @@ export class OllamaDiscoveryService {
    */
   public async discoverAndTest(): Promise<OllamaDiscoveryResult> {
     const config = envConfigService.getConfig();
+    const allowRemoteEndpoint = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_LAN_OLLAMA === 'true';
+    const configuredEndpoint = config.ollamaBaseUrl &&
+      (isLocalOllamaEndpoint(config.ollamaBaseUrl) || (allowRemoteEndpoint && isTrustedLanOllamaEndpoint(config.ollamaBaseUrl)))
+      ? config.ollamaBaseUrl
+      : '';
     const candidateEndpoints = Array.from(new Set([
-      config.ollamaBaseUrl,
+      configuredEndpoint,
       'http://127.0.0.1:11434',
       'http://localhost:11434'
     ])).filter(Boolean).map(endpoint => endpoint.replace(/\/+$/, ''));
@@ -81,11 +119,15 @@ export class OllamaDiscoveryService {
             }));
 
           const chatModels = discoveredModels.filter(model => isOllamaChatModel(model.name));
+          const hardware = getAdaptiveHardwareProfile();
+          const eligibleChatModels = filterLocalModelsByBudget(chatModels, hardware.usableRamBudgetGb)
+            .sort((a, b) => estimateLocalModelRamGb(a) - estimateLocalModelRamGb(b));
           let inferencePassed = false;
-          // Test a chat-capable model, never an embedding/reranking-only model.
-          if (chatModels.length > 0) {
+          // Probe the smallest installed model that fits current safe RAM; never
+          // risk OOM by blindly testing the first (possibly largest) model tag.
+          if (eligibleChatModels.length > 0) {
             try {
-              const testModel = chatModels[0].name;
+              const testModel = eligibleChatModels[0].name;
               const chatRes = await axios.post(`${endpoint}/api/chat`, {
                 model: testModel,
                 messages: [{ role: 'user', content: 'Return the number 42.' }],
@@ -112,7 +154,9 @@ export class OllamaDiscoveryService {
                   ? 'Ollama is reachable, but no local models are installed.'
                   : chatModels.length === 0
                     ? 'Ollama is reachable, but only embedding/reranking or non-chat models are installed.'
-                    : 'Ollama endpoint is reachable, but the installed chat model did not complete the inference probe.' }
+                    : eligibleChatModels.length === 0
+                      ? `Ollama is reachable, but no installed chat model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`
+                      : 'Ollama endpoint is reachable, but the smallest eligible local chat model did not complete the inference probe.' }
               : {})
           };
           this.lastDiscoveryAt = Date.now();
@@ -129,7 +173,7 @@ export class OllamaDiscoveryService {
       chatModels: [],
       inferenceTestPassed: false,
       latencyMs: 0,
-      error: 'Ollama endpoint unreachable at candidate URLs. Set OLLAMA_BASE_URL to the remote/LAN Ollama IP if running outside the local host.'
+      error: 'Ollama endpoint unreachable on loopback. Remote/LAN Ollama endpoints are blocked by default; set ANNY_ALLOW_LAN_OLLAMA=true only for a private LAN host.'
     };
     this.lastDiscoveryAt = Date.now();
     return this.lastDiscovery;
@@ -149,6 +193,8 @@ export interface OllamaResponse {
  * Checks if local Ollama instance is reachable
  */
 export async function checkOllama(host: string = "http://localhost:11434"): Promise<boolean> {
+  const allowRemote = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_LAN_OLLAMA === 'true';
+  if (!isLocalOllamaEndpoint(host) && !(allowRemote && isTrustedLanOllamaEndpoint(host))) return false;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 2000); // 2s timeout
 
@@ -175,6 +221,10 @@ export async function* chatOllamaStream(
   systemPrompt?: string,
   host: string = "http://localhost:11434"
 ) {
+  const allowRemote = typeof process !== 'undefined' && process.env?.ANNY_ALLOW_LAN_OLLAMA === 'true';
+  if (!isLocalOllamaEndpoint(host) && !(allowRemote && isTrustedLanOllamaEndpoint(host))) {
+    throw new Error('OFFLINE_UNAVAILABLE: Remote Ollama endpoints are blocked by default.');
+  }
   const payload = {
     model: model,
     prompt: prompt,

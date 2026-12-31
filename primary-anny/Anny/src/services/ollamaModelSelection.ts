@@ -42,7 +42,10 @@ export function isInstalledOllamaModel(modelName: string, discoveredModels: stri
 export function isOllamaVisionModel(modelName: string): boolean {
   const name = String(modelName || '').toLowerCase();
   return name.includes('vision') || name.includes('llava') ||
-    name.includes('minicpm-v') || name.includes('moondream') || name.includes('-vl');
+    name.includes('minicpm-v') || name.includes('moondream') ||
+    name.includes('-vl') || name.includes('qwen2.5vl') ||
+    name.includes('gemma3') || name.includes('llama4') ||
+    name.includes('mistral-small3.1');
 }
 
 

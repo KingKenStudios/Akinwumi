@@ -53,8 +53,9 @@ class FakePgPool {
         }
         return row.user_id === key && row.revoked_at === null;
       });
+      const returnedRows = matching.map(row => ({ user_id: row.user_id, username: row.username, role: row.role }));
       matching.forEach(row => { row.revoked_at = new Date().toISOString(); });
-      return { rows: [], rowCount: matching.length };
+      return { rows: returnedRows, rowCount: matching.length };
     }
     throw new Error('Unexpected SQL in fake PostgreSQL pool');
   }

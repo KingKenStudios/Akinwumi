@@ -1098,8 +1098,13 @@ export class AnnyCoreMultiWorkerPipeline {
     // Save to persistent memory
     try {
       const pg = await getServerPostgresPlatform();
-      if (pg) {
+      const ownerUserId = context?.authenticatedUserId;
+      // Pipeline prompts and execution proofs may contain private user data. Do not
+      // persist them until a server-verified principal is present in the context.
+      if (pg && ownerUserId && ownerUserId !== 'anonymous') {
         await pg.insert('memory_items', {
+          owner_user_id: ownerUserId,
+          scope: 'private',
           session_id: sessionId,
           type: 'pipeline_execution',
           content: JSON.stringify({

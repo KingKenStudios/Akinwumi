@@ -120,7 +120,7 @@ test('Qdrant rejects unsafe collection names and invalid endpoint schemes', asyn
     embed: async () => [1, 0]
   });
   await assert.rejects(
-    () => invalidUrl.upsertDocument('knowledge_base', 'document', {}, [1, 0]),
+    () => invalidUrl.upsertDocument('knowledge_base', 'document', { metadata: { ownerUserId: 'tenant-a' } }, [1, 0]),
     /QDRANT_CONFIGURATION_INVALID/
   );
 

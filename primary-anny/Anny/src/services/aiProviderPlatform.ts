@@ -8,9 +8,14 @@ import { formatNaturalConversation } from '../utils/chatHelpers';
 import axios from 'axios';
 import { GoogleGenAI } from '@google/genai';
 import { envConfigService } from './envConfigService';
-import { ollamaDiscoveryService } from './ollamaService';
-import { assertOllamaMediaSupported, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
+import { isOllamaChatModel, ollamaDiscoveryService } from './ollamaService';
+import { assertOllamaMediaSupported, isOllamaEmbeddingModel, isOllamaVisionModel, resolveOllamaEmbeddingModel, resolveOllamaEndpoint, resolveOllamaModel } from './ollamaModelSelection';
 import { resolveProviderAttempts } from './providerRoutingUtils';
+import { providerRegistryService } from './providerRegistryService';
+import { estimateLocalModelRamGb, filterLocalModelsByBudget, getAdaptiveHardwareProfile } from './adaptiveHardwareProfile';
+import { AdaptiveTaskGate } from './adaptiveTaskGate';
+
+const adaptiveInferenceGate = new AdaptiveTaskGate();
 
 export type AIProviderId = 
   | 'gemini' 
@@ -181,7 +186,7 @@ export class AIProviderPlatform {
         cfg.anthropicApiKey || cfg.openrouterApiKey || cfg.xaiApiKey || cfg.mistralApiKey ||
         cfg.togetherApiKey || cfg.fireworksApiKey
       );
-      if (anyConfigured) {
+      if (anyConfigured && !this.isStrictLocalExecution()) {
         void this.refreshHealthChecks();
       }
     }
@@ -202,10 +207,23 @@ export class AIProviderPlatform {
 
   public async refreshHealthChecks(): Promise<Record<AIProviderId, ProviderHealth>> {
     const config = envConfigService.getConfig();
+    const strictLocal = this.isStrictLocalExecution();
     const providers: AIProviderId[] = ['gemini', 'openai', 'anthropic', 'deepseek', 'qwen', 'groq', 'huggingface', 'openrouter', 'xai', 'mistral', 'together', 'fireworks', 'ollama'];
 
     await Promise.all(providers.map(async (p) => {
       const startTime = Date.now();
+
+      // Preserve a complete health map without making any cloud requests offline.
+      if (strictLocal && p !== 'ollama') {
+        this.healthMap.set(p, {
+          provider: p,
+          status: 'OFFLINE',
+          latencyMs: 0,
+          lastChecked: new Date().toISOString(),
+          error: 'Disabled by strict local execution policy',
+        });
+        return;
+      }
 
       if (!AIProviderPlatform.IMPLEMENTED_PROVIDERS.includes(p)) {
         this.healthMap.set(p, {
@@ -322,6 +340,41 @@ export class AIProviderPlatform {
 
   // Standard Chat execution with Automatic Failover & Retry
   public async chat(messages: ChatMessage[], options: ChatOptions = {}, preferredProvider?: AIProviderId): Promise<ChatResponse> {
+    const policy = providerRegistryService.getExecutionPolicy();
+    const localExecution = Boolean(
+      options.offlineOnly ||
+      policy.mode === 'OFFLINE_ONLY' ||
+      preferredProvider === 'ollama' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst)
+    );
+    const hardware = getAdaptiveHardwareProfile();
+    const requestedModel = String(options.model || '').trim().replace(/^ollama:/i, '');
+    const discoveredChatModels = localExecution
+      ? (ollamaDiscoveryService.getLastDiscovery()?.discoveredModels || []).filter(model => isOllamaChatModel(model.name))
+      : [];
+    const eligibleChatModels = filterLocalModelsByBudget(discoveredChatModels, hardware.usableRamBudgetGb);
+    const modelForBudget = requestedModel
+      ? eligibleChatModels.find(model =>
+          model.name === requestedModel ||
+          (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
+        )
+      : eligibleChatModels.sort((a, b) => estimateLocalModelRamGb(b) - estimateLocalModelRamGb(a))[0];
+    const modelRamEstimate = localExecution
+      ? (modelForBudget
+          ? estimateLocalModelRamGb(modelForBudget)
+          : requestedModel
+            ? estimateLocalModelRamGb({ name: requestedModel })
+            : Math.max(8, hardware.usableRamBudgetGb))
+      : 1;
+    const memorySlots = Math.max(1, Math.floor(Math.max(1, hardware.usableRamBudgetGb) / modelRamEstimate));
+    const concurrencyLimit = Math.max(1, Math.min(hardware.maxParallelTasks, memorySlots));
+    return adaptiveInferenceGate.run(
+      concurrencyLimit,
+      () => this.chatInternal(messages, options, preferredProvider)
+    );
+  }
+
+  private async chatInternal(messages: ChatMessage[], options: ChatOptions = {}, preferredProvider?: AIProviderId): Promise<ChatResponse> {
     const overallStartTime = Date.now();
     const config = envConfigService.getConfig();
     const inlineSystemPrompts = messages
@@ -334,13 +387,19 @@ export class AIProviderPlatform {
       ? baseSystemPrompt
       : `${baseSystemPrompt}\n\n${UNIVERSAL_ANNY_CONVERSATION_POLICY}`;
     const effectiveMessages = nonSystemMessages.length > 0 ? nonSystemMessages : messages;
-    const strictOffline = Boolean(options.offlineOnly);
-    // Explicitly selecting local Ollama must never silently send the prompt to
-    // a cloud provider if local inference fails.
-    const blockCloudFallback = Boolean(options.offlineOnly || options.disableCloudFallback || preferredProvider === 'ollama');
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictOffline = Boolean(options.offlineOnly || this.isStrictLocalExecution() || preferredProvider === 'ollama');
+    // Offline is the default and cloud failover is opt-in. Explicitly selecting
+    // local Ollama also prevents the prompt from ever being sent to a cloud API.
+    const blockCloudFallback = Boolean(
+      strictOffline ||
+      options.disableCloudFallback ||
+      preferredProvider === 'ollama' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst)
+    );
 
     if (strictOffline && preferredProvider && preferredProvider !== 'ollama') {
-      throw new Error(`OFFLINE_UNAVAILABLE: Provider "${preferredProvider}" is blocked in OFFLINE_ONLY mode.`);
+      throw new Error(`OFFLINE_UNAVAILABLE: Provider "${preferredProvider}" is blocked by the strict local execution policy.`);
     }
 
     // Check if any message contains multimodal content (images/audio/etc)
@@ -351,7 +410,7 @@ export class AIProviderPlatform {
       preferredProvider,
       {
         offlineOnly: strictOffline,
-        disableCloudFallback: Boolean(options.disableCloudFallback),
+        disableCloudFallback: blockCloudFallback,
         localProvider: 'ollama'
       }
     );
@@ -785,7 +844,42 @@ export class AIProviderPlatform {
             discovery = await ollamaDiscoveryService.discoverAndTest();
           }
           const endpoint = resolveOllamaEndpoint(discovery);
-          const modelName = resolveOllamaModel(options.model, discovery.discoveredModels);
+          const hardware = getAdaptiveHardwareProfile();
+          const eligibleModels = filterLocalModelsByBudget(
+            discovery.discoveredModels,
+            hardware.usableRamBudgetGb
+          ).sort((a, b) => estimateLocalModelRamGb(b) - estimateLocalModelRamGb(a));
+          if (eligibleModels.length === 0) {
+            throw new Error(`OFFLINE_UNAVAILABLE: No installed local chat model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`);
+          }
+          const requiresVision = effectiveMessages.some(message =>
+            Array.isArray(message.content) && message.content.some(part => part.inlineData || part.fileData)
+          );
+          const compatibleModels = requiresVision
+            ? eligibleModels.filter(model => isOllamaVisionModel(model.name))
+            : eligibleModels;
+          if (compatibleModels.length === 0) {
+            throw new Error('OFFLINE_UNAVAILABLE: No installed vision-capable local model fits this device. Install a compatible local vision model explicitly.');
+          }
+          const requestedModel = String(options.model || '').trim().replace(/^ollama:/i, '');
+          if (requestedModel) {
+            const installedMatch = discovery.discoveredModels.find(model =>
+              model.name === requestedModel ||
+              (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
+            );
+            const eligibleMatch = compatibleModels.some(model =>
+              model.name === requestedModel ||
+              (!requestedModel.includes(':') && model.name.split(':')[0] === requestedModel)
+            );
+            if (installedMatch && !eligibleMatch) {
+              if (requiresVision && !isOllamaVisionModel(installedMatch.name)) {
+                throw new Error('OFFLINE_UNAVAILABLE: The requested installed model does not support local vision input.');
+              }
+              const estimate = estimateLocalModelRamGb(installedMatch);
+              throw new Error(`OFFLINE_UNAVAILABLE: Requested local model needs an estimated ${estimate} GB, but this device currently has a safe model budget of ${hardware.usableRamBudgetGb} GB.`);
+            }
+          }
+          const modelName = resolveOllamaModel(options.model, compatibleModels);
           assertOllamaMediaSupported(effectiveMessages, modelName);
           const apiMessages = [
             { role: 'system', content: sysPrompt },
@@ -938,12 +1032,43 @@ export class AIProviderPlatform {
 
   // Embeddings generation. No synthetic vectors or silent provider substitution are allowed.
   public async embeddings(text: string, provider?: AIProviderId): Promise<{ embedding: number[]; provider: AIProviderId }> {
+    const policy = providerRegistryService.getExecutionPolicy();
     const config = envConfigService.getConfig();
+    const strictLocal = policy.mode === 'OFFLINE_ONLY' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst);
+    const selectedLocal = strictLocal || provider === 'ollama' ||
+      (!provider && (config.embeddingProvider === 'ollama' ||
+        (config.embeddingProvider !== 'gemini' && !config.geminiApiKey)));
+    const hardware = getAdaptiveHardwareProfile();
+    const discovery = selectedLocal ? ollamaDiscoveryService.getLastDiscovery() : null;
+    const localEmbedding = discovery?.discoveredModels.find(model =>
+      isOllamaEmbeddingModel(model.name)
+    );
+    const modelRam = localEmbedding
+      ? estimateLocalModelRamGb(localEmbedding)
+      : selectedLocal
+        ? Math.max(8, hardware.usableRamBudgetGb)
+        : 1;
+    const slots = Math.max(1, Math.min(
+      hardware.maxParallelTasks,
+      Math.floor(Math.max(1, hardware.usableRamBudgetGb) / modelRam)
+    ));
+    return adaptiveInferenceGate.run(slots, () => this.embeddingsInternal(text, provider));
+  }
+
+  private async embeddingsInternal(text: string, provider?: AIProviderId): Promise<{ embedding: number[]; provider: AIProviderId }> {
+    const config = envConfigService.getConfig();
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
+    if (strictLocal && provider && provider !== 'ollama') {
+      throw new Error(`OFFLINE_UNAVAILABLE: Embedding provider "${provider}" is blocked by the selected local execution policy.`);
+    }
     const configuredEmbeddingProvider = config.embeddingProvider || 'auto';
-    const selectedProvider: AIProviderId = provider ||
+    const selectedProvider: AIProviderId = strictLocal ? 'ollama' : (provider ||
       (configuredEmbeddingProvider === 'ollama' ? 'ollama' :
         configuredEmbeddingProvider === 'gemini' ? 'gemini' :
-          config.geminiApiKey ? 'gemini' : 'ollama');
+          config.geminiApiKey ? 'gemini' : 'ollama'));
 
     if (selectedProvider === 'gemini') {
       if (!config.geminiApiKey) {
@@ -967,7 +1092,15 @@ export class AIProviderPlatform {
         discovery = await ollamaDiscoveryService.discoverAndTest();
       }
       const endpoint = resolveOllamaEndpoint(discovery);
-      const model = resolveOllamaEmbeddingModel(config.ollamaEmbeddingModel, discovery.discoveredModels);
+      const hardware = getAdaptiveHardwareProfile();
+      const eligibleEmbeddingModels = filterLocalModelsByBudget(
+        discovery.discoveredModels.filter(model => isOllamaEmbeddingModel(model.name)),
+        hardware.usableRamBudgetGb
+      );
+      if (eligibleEmbeddingModels.length === 0) {
+        throw new Error(`OFFLINE_EMBEDDINGS_UNAVAILABLE: No installed local embedding model fits the current safe RAM budget (${hardware.usableRamBudgetGb} GB).`);
+      }
+      const model = resolveOllamaEmbeddingModel(config.ollamaEmbeddingModel, eligibleEmbeddingModels);
       let response: any;
       try {
         response = await axios.post(
@@ -1002,9 +1135,13 @@ export class AIProviderPlatform {
   public async imageGeneration(options: ImageGenOptions): Promise<ImageGenResult & { url?: string; mimeType?: string }> {
     const { creativeGenerationService } = await import('./creativeGenerationService');
     const { normalizeImageSource } = await import('../creative/mediaNormalization');
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst);
     const result = await creativeGenerationService.generateCreativeImage({
       prompt: options.prompt,
       aspectRatio: options.aspectRatio || '1:1',
+      ...(strictLocal ? { providerPreference: 'local-vector-svg' } : {}),
     });
 
     const normalized = normalizeImageSource({
@@ -1036,6 +1173,7 @@ export class AIProviderPlatform {
       prompt: options.prompt,
       durationSeconds: options.durationSeconds || 8,
       aspectRatio: options.aspectRatio || '16:9',
+      ...(this.isStrictLocalExecution() ? { providerOverride: 'offline' } : {}),
     });
 
     // If an active render job was queued/started, poll up to 30s for completion so callers receive either playable media or honest terminal/in-progress status
@@ -1066,7 +1204,7 @@ export class AIProviderPlatform {
     const res = await creativeGenerationService.generateCreativeAudio({
       prompt: options.prompt,
       type: options.type || 'MUSIC',
-      mode: options.mode || 'auto',
+      mode: this.isStrictLocalExecution() ? 'offline' : (options.mode || 'auto'),
     });
     return {
       audioUrl: res.audioUrl || '',
@@ -1085,6 +1223,9 @@ export class AIProviderPlatform {
   public async transcribe(audio: Buffer | Blob, options: { model?: string; language?: string } = {}, provider: AIProviderId = 'groq'): Promise<{ text: string; provider: AIProviderId }> {
     const config = envConfigService.getConfig();
     const startTime = Date.now();
+    if (this.isStrictLocalExecution() && provider !== 'ollama') {
+      throw new Error('OFFLINE_UNAVAILABLE: Cloud speech transcription is blocked by the strict local execution policy. Use the local STT service.');
+    }
 
     try {
       if (provider === 'groq' && config.groqApiKey) {
@@ -1131,6 +1272,12 @@ export class AIProviderPlatform {
     }
 
     throw new Error(`STT capability unavailable for provider: ${provider}`);
+  }
+
+  private isStrictLocalExecution(): boolean {
+    const policy = providerRegistryService.getExecutionPolicy();
+    return policy.mode === 'OFFLINE_ONLY' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst);
   }
 
   // Model listing

@@ -318,8 +318,14 @@ test('imageDownloadService rejects HTML/JSON/empty payloads, handles expired-URL
     },
     {
       fetcher: async (u) => {
-        if (u.includes('expired.example.com')) {
-          return new Response('Gone', { status: 410 });
+        let requestHostname = ''
+        try {
+          requestHostname = new URL(u, 'https://example.com').hostname.toLowerCase()
+        } catch {
+          requestHostname = ''
+        }
+        if (requestHostname === 'expired.example.com') {
+          return new Response('Gone', { status: 410 })
         }
         return new Response(pngBytes, {
           status: 200,
@@ -332,19 +338,37 @@ test('imageDownloadService rejects HTML/JSON/empty payloads, handles expired-URL
   assert.equal(fallbackResult.usedFallback, true);
   assert.equal(fallbackResult.filename, 'Solar_Station_02.png');
 
-  // 6. SVG XSS sanitization strips <script>, onload=, javascript:, and <foreignObject>
+  // 6. Benign SVG remains downloadable.
+  const safeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="#0f172a"/></svg>`;
+  const safeSvgPrepared = await prepareVerifiedImageDownload({
+    url: `data:image/svg+xml;base64,${bytesToBase64(new TextEncoder().encode(safeSvg))}`,
+    title: 'Safe Vector',
+    index: 1,
+  });
+  assert.equal(safeSvgPrepared.ok, true);
+  assert.equal(safeSvgPrepared.extension, 'svg');
+
+  // 7. Active SVG content is rejected instead of partially rewritten.
   const dirtySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" onload="alert(1)"><script>alert('xss')</script><foreignObject><div>bad</div></foreignObject><a href="javascript:alert(2)"><rect width="512" height="512" fill="#0f172a"/></a></svg>`;
   const svgPrepared = await prepareVerifiedImageDownload({
     url: `data:image/svg+xml;base64,${bytesToBase64(new TextEncoder().encode(dirtySvg))}`,
-    title: 'King Ken Logo',
+    title: 'Unsafe Vector',
     index: 1,
   });
-  assert.equal(svgPrepared.ok, true);
-  assert.equal(svgPrepared.extension, 'svg');
-  assert.equal(svgPrepared.filename, 'King_Ken_Logo_01.svg');
-  const sanitizedText = new TextDecoder().decode(svgPrepared.bytes!);
-  assert.equal(sanitizedText.toLowerCase().includes('<script'), false);
-  assert.equal(sanitizedText.toLowerCase().includes('onload='), false);
-  assert.equal(sanitizedText.toLowerCase().includes('javascript:'), false);
-  assert.equal(sanitizedText.toLowerCase().includes('<foreignobject'), false);
+  assert.equal(svgPrepared.ok, false);
+  assert.match(svgPrepared.error || '', /unsafe|active content|external references/i);
+
+  const unsafeVariants = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><svg:script xmlns:svg="http://www.w3.org/2000/svg">alert(1)</svg:script><rect width="512" height="512"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect style="fill:url(https://attacker.example/image)" width="512" height="512"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect svg:onload="alert(1)" width="512" height="512"/></svg>',
+  ];
+  for (const [index, unsafeSvg] of unsafeVariants.entries()) {
+    const rejected = await prepareVerifiedImageDownload({
+      url: 'data:image/svg+xml;base64,' + bytesToBase64(new TextEncoder().encode(unsafeSvg)),
+      title: 'Unsafe Vector Variant',
+      index: index + 1,
+    });
+    assert.equal(rejected.ok, false);
+  }
 });

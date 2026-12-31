@@ -9,6 +9,8 @@ import { envConfigService } from '../services/envConfigService';
 import { isInstalledOllamaModel, resolveOllamaModel } from '../services/ollamaModelSelection';
 import { providerRegistryService, ProviderDefinition, ModelDefinition } from '../services/providerRegistryService';
 import { adaptiveIntelligenceEngine } from './AdaptiveIntelligenceEngine';
+import { estimateLocalModelRamGb, getAdaptiveHardwareProfile, filterLocalModelsByBudget } from '../services/adaptiveHardwareProfile';
+import { ollamaDiscoveryService } from '../services/ollamaService';
 
 export type TaskCategory = 
   | 'coding' 
@@ -205,26 +207,21 @@ export class ModelRouter {
 
   // Detect local or host hardware capabilities
   public detectHardwareTier(): HardwareTier {
-    const config = envConfigService.getConfig();
-    if (config.annyHardware) return 'high';
-
-    if (typeof navigator !== 'undefined') {
-      const cores = navigator.hardwareConcurrency || 4;
-      if (cores >= 12) return 'high';
-      if (cores >= 6) return 'mid';
-      return 'low';
-    }
-
-    return 'mid';
+    const tier = getAdaptiveHardwareProfile().tier;
+    if (tier === 'HIGH' || tier === 'ULTRA') return 'high';
+    if (tier === 'MEDIUM') return 'mid';
+    return 'low';
   }
 
   // Check if provider credentials exist or browser proxy is enabled
   public isProviderAvailable(provider: AIProviderId): boolean {
-    const mode = providerRegistryService.getExecutionMode();
-    if (mode === 'OFFLINE_ONLY' && provider !== 'ollama') {
+    const policy = providerRegistryService.getExecutionPolicy();
+    const strictLocal = policy.mode === 'OFFLINE_ONLY' ||
+      (policy.mode === 'LOCAL_FIRST' && !policy.allowCloudFallbackInLocalFirst);
+    if (strictLocal && provider !== 'ollama') {
       return false;
     }
-    if (mode === 'ONLINE' && provider === 'ollama') {
+    if (policy.mode === 'ONLINE' && provider === 'ollama') {
       return false;
     }
 
@@ -271,25 +268,42 @@ export class ModelRouter {
 
   private selectCompatibleOllamaModel(availableModels: string[], taskCategory: TaskCategory): string | null {
     if (!availableModels || availableModels.length === 0) return null;
+
+    const hardware = getAdaptiveHardwareProfile();
+    const discovery = ollamaDiscoveryService.getLastDiscovery();
+    const modelInfo = new Map(
+      (discovery?.discoveredModels || []).map(model => [model.name, model] as const)
+    );
+    const resourceEligibleModels = filterLocalModelsByBudget(
+      availableModels.map(name => {
+        const info = modelInfo.get(name);
+        return {
+          name,
+          ...(info?.size ? { size: info.size } : {}),
+          ...(info?.details ? { details: info.details } : {}),
+        };
+      }),
+      hardware.usableRamBudgetGb
+    )
+      .sort((a, b) => estimateLocalModelRamGb(b) - estimateLocalModelRamGb(a))
+      .map(model => model.name);
+    if (resourceEligibleModels.length === 0) return null;
+
     const requiredCap = TASK_TO_CAPABILITY_MAP[taskCategory] || 'GENERAL';
-    if (requiredCap === 'IMAGE_GENERATION') {
-      return null;
-    }
+    if (requiredCap === 'IMAGE_GENERATION') return null;
     if (requiredCap === 'VISION') {
-      const visionModel = availableModels.find((m) => {
+      return resourceEligibleModels.find((m) => {
         const lower = m.toLowerCase();
         return lower.includes('vision') || lower.includes('llava') || lower.includes('minicpm-v') || lower.includes('moondream') || lower.includes('-vl');
-      });
-      return visionModel || null;
+      }) || null;
     }
     if (taskCategory === 'coding' || taskCategory === 'debugging' || taskCategory === 'testing') {
-      const codingModel = availableModels.find((m) => {
+      return resourceEligibleModels.find((m) => {
         const lower = m.toLowerCase();
         return lower.includes('coder') || lower.includes('code') || lower.includes('qwen') || lower.includes('deepseek');
-      });
-      return codingModel || availableModels[0];
+      }) || resourceEligibleModels[0];
     }
-    return availableModels[0];
+    return resourceEligibleModels[0];
   }
 
   // Score model suitability dynamically based on requirements
@@ -405,7 +419,7 @@ export class ModelRouter {
           score: 0,
           reason: ollamaProv.availableModels.length === 0
             ? 'OFFLINE_UNAVAILABLE: Ollama is reachable but no local models are installed.'
-            : `OFFLINE_UNAVAILABLE: No installed local Ollama model supports capability ${requiredCap}.`,
+            : `OFFLINE_UNAVAILABLE: No installed local Ollama model fits the current safe RAM budget (${getAdaptiveHardwareProfile().usableRamBudgetGb} GB) and supports capability ${requiredCap}.`,
           isOffline: true,
           estimatedLatencyMs: 0
         };

@@ -15,7 +15,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test primary-anny/Anny/src/services/*.test.ts primary-anny/Anny/src/vision/*.test.ts primary-anny/Anny/src/creative/*.test.ts",
+    "test": "tsx --test primary-anny/Anny/src/services/*.test.ts primary-anny/Anny/src/vision/*.test.ts primary-anny/Anny/src/creative/*.test.ts primary-anny/Anny/src/core/*.test.ts",
     "test:creative": "tsx --test primary-anny/Anny/src/creative/*.test.ts",
     "test:vision": "tsx --test primary-anny/Anny/src/vision/*.test.ts",
     "test:storage": "tsx --test primary-anny/Anny/src/services/minioStorage.test.ts",
@@ -37,7 +37,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
     "amqplib": "^2.4.1",
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "buffer": "^6.0.3",
     "cheerio": "^1.2.0",
     "clsx": "^2.1.1",
@@ -60,7 +60,7 @@
     "stripe": "^23.2.0",
     "tailwind-merge": "^3.7.1",
     "three": "^0.183.0",
-    "ws": "^8.23.0",
+    "ws": "^8.23.4",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -80,6 +80,8 @@
     "vite": "^8.3.8"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.14.7"
+    "@grpc/grpc-js": "^1.14.7",
+    "cross-spawn": "^7.1.1",
+    "websocket-driver": "^0.8.3"
   }
 }

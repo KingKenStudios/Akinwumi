@@ -19,7 +19,7 @@ import {
   type PersistedPreviewSession,
 } from './projectPersistenceService';
 import { isStrongSecuritySecret } from './envConfigService';
-import { derivePreviewCapabilityToken } from './previewCapabilityUtils';
+import { derivePreviewCapabilityToken, PREVIEW_CAPABILITY_TTL_MS } from './previewCapabilityUtils';
 
 export type PreviewRuntimeStatus = 'STARTING' | 'RUNNING' | 'STOPPED' | 'ERROR';
 
@@ -37,6 +37,8 @@ export interface PreviewSessionRecord {
   lastError?: string | null;
   startedAt: string;
   updatedAt: string;
+  capabilityExpiresAt?: string;
+  capabilityRevokedAt?: string | null;
 }
 
 const VALID_PREVIEW_ID_REGEX = /^prev_[a-f0-9]{16,64}$/;
@@ -234,10 +236,10 @@ export class PreviewRuntimeService {
   }
 
   private deriveCapabilityToken(session: Pick<PersistedPreviewSession,
-    'previewId' | 'projectId' | 'ownerUserId' | 'version' | 'updatedAt'
+    'previewId' | 'projectId' | 'ownerUserId' | 'version' | 'capabilityExpiresAt'
   >): string {
     const secret = this.getCapabilitySecret();
-    return derivePreviewCapabilityToken(secret, session);
+    return derivePreviewCapabilityToken(secret, { ...session, capabilityExpiresAt: String(session.capabilityExpiresAt || '') });
   }
 
   private restoreSession(record: PersistedPreviewSession): PreviewSessionRecord {
@@ -249,8 +251,12 @@ export class PreviewRuntimeService {
     };
   }
 
-  private async loadPersistedSession(previewId: string): Promise<PreviewSessionRecord | null> {
-    const persisted = await projectPersistenceService.getPreviewSessionById(previewId);
+  private async loadPersistedSession(previewId: string, requesterUid?: string, isAdmin = false): Promise<PreviewSessionRecord | null> {
+    const persisted = isAdmin
+      ? await projectPersistenceService.getPreviewSessionByIdForAdmin(previewId, true)
+      : requesterUid
+        ? await projectPersistenceService.getPreviewSessionByIdForOwner(previewId, requesterUid)
+        : await projectPersistenceService.getPreviewSessionByCapabilityId(previewId);
     if (!persisted) return null;
     const session = this.restoreSession(persisted);
     this.sessionsById.set(session.previewId, session);
@@ -258,7 +264,7 @@ export class PreviewRuntimeService {
     return session;
   }
 
-  public static getInstance(): PreviewRuntimeService {
+    public static getInstance(): PreviewRuntimeService {
     if (!PreviewRuntimeService.instance) {
       PreviewRuntimeService.instance = new PreviewRuntimeService();
     }
@@ -768,7 +774,9 @@ export class PreviewRuntimeService {
       throw new Error('INVALID_PROJECT_ID');
     }
     const cleanProjId = params.projectId.trim();
-    let project = await projectPersistenceService.getProjectById(cleanProjId);
+    let project = params.isAdmin
+      ? await projectPersistenceService.getProjectByIdForAdmin(cleanProjId, true)
+      : await projectPersistenceService.getProjectByIdForOwner(cleanProjId, params.ownerUserId);
 
     if (project && !params.isAdmin && project.ownerUserId !== params.ownerUserId) {
       throw new Error('FORBIDDEN_PROJECT_OWNERSHIP');
@@ -794,18 +802,21 @@ export class PreviewRuntimeService {
       });
     }
 
-    const persistedSession = await projectPersistenceService.getPreviewSessionByProjectId(cleanProjId);
+    const persistedSession = params.isAdmin
+      ? await projectPersistenceService.getPreviewSessionByProjectIdForAdmin(cleanProjId, true)
+      : await projectPersistenceService.getPreviewSessionByProjectIdForOwner(cleanProjId, project.ownerUserId);
     const previewId = persistedSession?.previewId || `prev_${crypto.randomBytes(12).toString('hex')}`;
     const currentTime = Date.now();
     const previousUpdateTime = persistedSession ? Date.parse(persistedSession.updatedAt) : 0;
     const now = new Date(Math.max(currentTime, Number.isFinite(previousUpdateTime) ? previousUpdateTime + 1 : currentTime)).toISOString();
     const startedAt = persistedSession?.startedAt || now;
+    const capabilityExpiresAt = new Date(Date.parse(now) + PREVIEW_CAPABILITY_TTL_MS).toISOString();
     const capabilityToken = this.deriveCapabilityToken({
       previewId,
       projectId: cleanProjId,
       ownerUserId: project.ownerUserId,
       version: project.version,
-      updatedAt: now
+      capabilityExpiresAt
     });
 
     try {
@@ -830,8 +841,10 @@ export class PreviewRuntimeService {
         lastError: null,
         startedAt,
         updatedAt: now,
+        capabilityExpiresAt,
+        capabilityRevokedAt: null,
       };
-      await projectPersistenceService.upsertPreviewSession({
+      await projectPersistenceService.compareAndSetPreviewSession({
         previewId: session.previewId,
         projectId: session.projectId,
         ownerUserId: session.ownerUserId,
@@ -842,18 +855,24 @@ export class PreviewRuntimeService {
         entryFile: session.entryFile,
         lastError: session.lastError,
         startedAt: session.startedAt,
-        updatedAt: session.updatedAt
-      });
-      await projectPersistenceService.updateProjectPreviewState(cleanProjId, 'RUNNING', null);
+        updatedAt: session.updatedAt,
+        capabilityExpiresAt: session.capabilityExpiresAt,
+        capabilityRevokedAt: session.capabilityRevokedAt
+      }, persistedSession?.updatedAt ?? null);
+      await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'RUNNING', null);
       this.sessionsById.set(previewId, session);
       this.previewIdByProject.set(cleanProjId, previewId);
       return session;
     } catch (err: any) {
       const msg = String(err?.message || 'PREVIEW_BUNDLE_FAILED');
-      if (msg === 'FORBIDDEN_PREVIEW_OWNERSHIP' || msg === 'FORBIDDEN_PROJECT_OWNERSHIP') {
+      if (
+        msg === 'FORBIDDEN_PREVIEW_OWNERSHIP' ||
+        msg === 'FORBIDDEN_PROJECT_OWNERSHIP' ||
+        msg === 'PREVIEW_SESSION_CONCURRENT_MODIFICATION'
+      ) {
         throw new Error(msg);
       }
-      await projectPersistenceService.updateProjectPreviewState(cleanProjId, 'ERROR', msg);
+      await projectPersistenceService.updateProjectPreviewState(cleanProjId, project.ownerUserId, 'ERROR', msg);
       throw new Error(msg);
     }
   }
@@ -882,7 +901,7 @@ export class PreviewRuntimeService {
     if (!VALID_PREVIEW_ID_REGEX.test(previewId)) {
       throw new Error('INVALID_PREVIEW_ID');
     }
-    const session = await this.loadPersistedSession(previewId);
+    const session = await this.loadPersistedSession(previewId, requesterUid, isAdmin);
     if (!session) {
       throw new Error('PREVIEW_SESSION_NOT_FOUND');
     }
@@ -897,28 +916,42 @@ export class PreviewRuntimeService {
     requesterUid: string,
     isAdmin: boolean
   ): Promise<PreviewSessionRecord> {
-    const session = await this.getPreviewSessionStatus(previewId, requesterUid, isAdmin);
-    session.status = 'STOPPED';
-    // Keep the capability credential stable so an old preview URL receives
-    // PREVIEW_SESSION_STOPPED rather than looking like a forged token.
-    session.capabilityToken = this.deriveCapabilityToken(session);
-    session.previewUrl = `/api/preview/sessions/${encodeURIComponent(session.previewId)}/app?token=${encodeURIComponent(session.capabilityToken)}`;
-    await projectPersistenceService.upsertPreviewSession({
-      previewId: session.previewId,
-      projectId: session.projectId,
-      ownerUserId: session.ownerUserId,
-      name: session.name,
-      version: session.version,
-      status: session.status,
-      runtimeMode: session.runtimeMode,
-      entryFile: session.entryFile,
-      lastError: session.lastError,
-      startedAt: session.startedAt,
-      updatedAt: session.updatedAt
-    });
-    await projectPersistenceService.updateProjectPreviewState(session.projectId, 'STOPPED');
-    this.sessionsById.set(previewId, session);
-    return session;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const session = await this.getPreviewSessionStatus(previewId, requesterUid, isAdmin);
+      if (session.status === 'STOPPED' && session.capabilityRevokedAt) return session;
+      const expectedUpdatedAt = session.updatedAt;
+      const nextUpdatedAt = new Date(Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1)).toISOString();
+      session.status = 'STOPPED';
+      session.updatedAt = nextUpdatedAt;
+      session.capabilityRevokedAt = new Date().toISOString();
+      // Capability identity is tied to its expiry generation, so stopping can
+      // advance the state revision while retaining a stable revoked URL.
+      session.capabilityToken = this.deriveCapabilityToken(session);
+      session.previewUrl = `/api/preview/sessions/${encodeURIComponent(session.previewId)}/app?token=${encodeURIComponent(session.capabilityToken)}`;
+      try {
+        await projectPersistenceService.compareAndSetPreviewSession({
+          previewId: session.previewId,
+          projectId: session.projectId,
+          ownerUserId: session.ownerUserId,
+          name: session.name,
+          version: session.version,
+          status: session.status,
+          runtimeMode: session.runtimeMode,
+          entryFile: session.entryFile,
+          lastError: session.lastError,
+          startedAt: session.startedAt,
+          updatedAt: session.updatedAt,
+          capabilityExpiresAt: session.capabilityExpiresAt,
+          capabilityRevokedAt: session.capabilityRevokedAt
+        }, expectedUpdatedAt);
+        await projectPersistenceService.updateProjectPreviewState(session.projectId, session.ownerUserId, 'STOPPED');
+        this.sessionsById.set(previewId, session);
+        return session;
+      } catch (error: any) {
+        if (String(error?.message || '') !== 'PREVIEW_SESSION_CONCURRENT_MODIFICATION' || attempt === 2) throw error;
+      }
+    }
+    throw new Error('PREVIEW_SESSION_CONCURRENT_MODIFICATION');
   }
 
   public async serveIsolatedPreviewHtml(
@@ -939,11 +972,15 @@ export class PreviewRuntimeService {
       throw new Error('UNAUTHORIZED_PREVIEW_CAPABILITY');
     }
 
-    if (session.status === 'STOPPED') {
+    if (session.status === 'STOPPED' || session.capabilityRevokedAt) {
       throw new Error('PREVIEW_SESSION_STOPPED');
     }
+    const expiresAt = Date.parse(String(session.capabilityExpiresAt || ''));
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new Error('PREVIEW_CAPABILITY_EXPIRED');
+    }
 
-    const project = await projectPersistenceService.getProjectById(session.projectId);
+    const project = await projectPersistenceService.getProjectByIdForOwner(session.projectId, session.ownerUserId);
     if (!project || Object.keys(project.files).length === 0) {
       throw new Error('PROJECT_FILES_NOT_FOUND');
     }
@@ -956,7 +993,7 @@ export class PreviewRuntimeService {
     session.status = 'RUNNING';
     session.entryFile = bundled.entryFile;
     session.version = project.version;
-    await projectPersistenceService.upsertPreviewSession({
+    await projectPersistenceService.compareAndSetPreviewSession({
       previewId: session.previewId,
       projectId: session.projectId,
       ownerUserId: session.ownerUserId,
@@ -967,8 +1004,10 @@ export class PreviewRuntimeService {
       entryFile: session.entryFile,
       lastError: session.lastError,
       startedAt: session.startedAt,
-      updatedAt: session.updatedAt
-    });
+      updatedAt: session.updatedAt,
+      capabilityExpiresAt: session.capabilityExpiresAt,
+      capabilityRevokedAt: session.capabilityRevokedAt
+    }, session.updatedAt);
     return { html: bundled.html, session };
   }
 }

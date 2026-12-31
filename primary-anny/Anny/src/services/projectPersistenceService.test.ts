@@ -42,7 +42,7 @@ test('project upsert rejects a different tenant and preserves the original owner
       /FORBIDDEN_PROJECT_OWNERSHIP/
     );
 
-    const saved = await fixture.service.getProjectById('shared-project');
+    const saved = await fixture.service.getProjectByIdForOwner('shared-project', 'tenant-a');
     assert.equal(saved?.ownerUserId, 'tenant-a');
     assert.equal(saved?.name, 'Tenant A project');
     assert.match(saved?.files['/src/App.tsx'] || '', /function A/);
@@ -76,7 +76,7 @@ test('concurrent first writes for the same project ID cannot claim it for two te
     assert.equal(rejected.length, 1);
     assert.match(String((rejected[0] as PromiseRejectedResult).reason?.message), /FORBIDDEN_PROJECT_OWNERSHIP/);
 
-    const saved = await fixture.service.getProjectById('race-project');
+    const saved = await fixture.service.getProjectByIdForAdmin('race-project', true);
     assert.ok(['tenant-a', 'tenant-b'].includes(saved?.ownerUserId || ''));
     const disk = JSON.parse(fs.readFileSync(path.join(fixture.directory, 'projects.json'), 'utf8'));
     assert.equal(disk.projects.length, 1);
@@ -121,12 +121,24 @@ class FakeProjectPool {
     if (/SELECT \* FROM anny_projects/.test(sql)) {
       if (/WHERE project_id = \$1/.test(sql)) {
         const row = this.rows.get(params[0]);
-        return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
+        const ownerMatches = !/AND owner_user_id = \$2/.test(sql) || row?.owner_user_id === params[1];
+        const found = row && ownerMatches ? [{ ...row }] : [];
+        return { rows: found, rowCount: found.length };
       }
       const rows = [...this.rows.values()].filter(row =>
         !/WHERE owner_user_id = \$1/.test(sql) || row.owner_user_id === params[0]
       );
       return { rows: rows.map(row => ({ ...row })), rowCount: rows.length };
+    }
+    if (/DELETE FROM anny_projects/.test(sql)) {
+      const [projectId, ownerUserId] = params;
+      const row = this.rows.get(projectId);
+      const ownerScoped = /AND owner_user_id = \$2/.test(sql);
+      if (!row || (ownerScoped && row.owner_user_id !== ownerUserId)) {
+        return { rows: [], rowCount: 0 };
+      }
+      this.rows.delete(projectId);
+      return { rows: [], rowCount: 1 };
     }
     if (/INSERT INTO anny_projects/.test(sql)) {
       const [projectId, ownerUserId, sessionId, name, description, projectType, category,
@@ -194,6 +206,69 @@ test('PostgreSQL owner predicate blocks cross-process first-write races', async 
 });
 
 
+test('PostgreSQL project deletion rechecks owner in the DELETE statement to block ownership races', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anny-project-delete-owner-'));
+  const pool = new FakeProjectPool();
+  pool.rows.set('delete-race-project', {
+    project_id: 'delete-race-project',
+    owner_user_id: 'tenant-a',
+    session_id: null,
+    name: 'Tenant A project',
+    description: '',
+    project_type: 'website',
+    category: 'Website',
+    model: 'Akinwumi Core',
+    status: 'Active',
+    version: 1,
+    build_status: 'READY',
+    preview_status: 'STOPPED',
+    files: {},
+    manifest: null,
+    build_logs: [],
+    last_error: null,
+    created_at: '2026-12-22T00:00:00.000Z',
+    updated_at: '2026-12-22T00:00:00.000Z'
+  });
+  const originalQuery = pool.query.bind(pool);
+  let simulateOwnershipRace = true;
+  let firstDeleteSql = '';
+  pool.query = async (sql: string, params: any[] = []) => {
+    if (/DELETE FROM anny_projects/.test(sql) && simulateOwnershipRace) {
+      simulateOwnershipRace = false;
+      firstDeleteSql = sql;
+      // Model the database's atomic owner predicate after a concurrent ownership change.
+      const row = pool.rows.get(params[0]);
+      if (row) row.owner_user_id = 'tenant-b';
+      assert.match(sql, /AND owner_user_id = \$2/);
+      return { rows: [], rowCount: 0 };
+    }
+    return originalQuery(sql, params);
+  };
+  const service = Object.create(ProjectPersistenceService.prototype) as any;
+  service.storePath = path.join(directory, 'projects.json');
+  service.records = new Map();
+  service.deletedProjectIds = new Set();
+  service.previewSessions = new Map();
+  service.pool = pool;
+  service.pgSchemaReady = true;
+  service.projectWriteLocks = new Map();
+
+  try {
+    assert.equal(await service.deleteProject('delete-race-project', 'tenant-a', false), false);
+    assert.match(firstDeleteSql, /AND owner_user_id = \$2/);
+    assert.equal(pool.rows.get('delete-race-project')?.owner_user_id, 'tenant-b');
+    assert.equal(service.deletedProjectIds.has('delete-race-project'), false);
+    assert.equal(service.records.get('delete-race-project')?.ownerUserId, 'tenant-b');
+
+    assert.equal(await service.deleteProject('delete-race-project', 'tenant-b', false), true);
+    assert.equal(pool.rows.has('delete-race-project'), false);
+    assert.equal(service.deletedProjectIds.has('delete-race-project'), true);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
 test('preview session metadata survives disk restoration without storing capability credentials', async () => {
   const fixture = createIsolatedService();
   try {
@@ -231,11 +306,13 @@ test('preview session metadata survives disk restoration without storing capabil
     restored.projectWriteLocks = new Map();
     restored.loadFromDisk();
 
-    const loaded = await restored.getPreviewSessionById(previewRecord.previewId);
+    const loaded = await restored.getPreviewSessionByIdForOwner(previewRecord.previewId, 'tenant-a');
     assert.equal(loaded?.projectId, 'preview-project');
     assert.equal(loaded?.ownerUserId, 'tenant-a');
     assert.equal(loaded?.status, 'RUNNING');
-    assert.equal((await restored.getPreviewSessionByProjectId('preview-project'))?.previewId, previewRecord.previewId);
+    assert.equal((await restored.getPreviewSessionByProjectIdForOwner('preview-project', 'tenant-a'))?.previewId, previewRecord.previewId);
+    assert.equal(await restored.getPreviewSessionByIdForOwner(previewRecord.previewId, 'tenant-b'), null);
+    assert.equal(await restored.getPreviewSessionByProjectIdForOwner('preview-project', 'tenant-b'), null);
 
     await assert.rejects(
       () => restored.upsertPreviewSession({ ...previewRecord, ownerUserId: 'tenant-b' }),
@@ -262,7 +339,7 @@ test('PostgreSQL project reads refresh stale cache and authoritative misses do n
     service.records.set('fresh-project', { ...created, name: 'stale cached name' });
     pool.rows.get('fresh-project').name = 'latest database name';
 
-    const fresh = await fixture.service.getProjectById('fresh-project');
+    const fresh = await fixture.service.getProjectByIdForOwner('fresh-project', 'tenant-a');
     assert.equal(fresh?.name, 'latest database name');
 
     service.records.set('deleted-project', {
@@ -271,7 +348,7 @@ test('PostgreSQL project reads refresh stale cache and authoritative misses do n
       project_id: 'deleted-project',
       id: 'deleted-project'
     });
-    const missing = await fixture.service.getProjectById('deleted-project');
+    const missing = await fixture.service.getProjectByIdForOwner('deleted-project', 'tenant-a');
     assert.equal(missing, null);
     assert.equal(service.records.has('deleted-project'), false);
     assert.equal(service.deletedProjectIds.has('deleted-project'), true);
@@ -285,7 +362,7 @@ test('PostgreSQL project reads refresh stale cache and authoritative misses do n
     restored.pgSchemaReady = false;
     restored.projectWriteLocks = new Map();
     restored.loadFromDisk();
-    assert.equal(await restored.getProjectById('deleted-project'), null);
+    assert.equal(await restored.getProjectByIdForOwner('deleted-project', 'tenant-a'), null);
   } finally {
     fixture.cleanup();
   }
@@ -328,7 +405,7 @@ test('project deletion tombstones survive restart and prevent stale JSON resurre
       name: 'Project to delete'
     });
     assert.equal(await fixture.service.deleteProject('deleted-durable-project', 'tenant-a', false), true);
-    assert.equal(await fixture.service.getProjectById('deleted-durable-project'), null);
+    assert.equal(await fixture.service.getProjectByIdForOwner('deleted-durable-project', 'tenant-a'), null);
 
     const disk = JSON.parse(fs.readFileSync(path.join(fixture.directory, 'projects.json'), 'utf8'));
     assert.deepEqual(disk.deletedProjectIds, ['deleted-durable-project']);
@@ -344,7 +421,7 @@ test('project deletion tombstones survive restart and prevent stale JSON resurre
     restored.projectWriteLocks = new Map();
     restored.loadFromDisk();
 
-    assert.equal(await restored.getProjectById('deleted-durable-project'), null);
+    assert.equal(await restored.getProjectByIdForOwner('deleted-durable-project', 'tenant-a'), null);
     assert.deepEqual(await restored.listProjects('tenant-a', false), []);
 
     const recreated = await restored.upsertProject({
@@ -354,6 +431,164 @@ test('project deletion tombstones survive restart and prevent stale JSON resurre
     });
     assert.equal(recreated.ownerUserId, 'tenant-b');
     assert.equal(restored.deletedProjectIds.has('deleted-durable-project'), false);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+
+test('owner-scoped project reads do not reveal another tenant project', async () => {
+  const fixture = createIsolatedService();
+  try {
+    await fixture.service.upsertProject({
+      projectId: 'private-read-project',
+      ownerUserId: 'tenant-a',
+      name: 'Tenant A private project',
+      files: { '/private.txt': 'tenant-a-only' }
+    });
+    assert.equal(await fixture.service.getProjectByIdForOwner('private-read-project', 'tenant-b'), null);
+    assert.equal((await fixture.service.getProjectByIdForOwner('private-read-project', 'tenant-a'))?.name,
+      'Tenant A private project');
+    await assert.rejects(
+      () => fixture.service.getProjectByIdForAdmin('private-read-project', false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+    assert.equal((await fixture.service.getProjectByIdForAdmin('private-read-project', true))?.ownerUserId, 'tenant-a');
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+
+test('PostgreSQL project lookup applies owner predicate before returning project data', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anny-project-owner-read-'));
+  const pool = new FakeProjectPool();
+  pool.rows.set('owner-scoped-project', {
+    project_id: 'owner-scoped-project',
+    owner_user_id: 'tenant-a',
+    session_id: null,
+    name: 'Tenant A private project',
+    description: '',
+    project_type: 'website',
+    category: 'Website',
+    model: 'Akinwumi Core',
+    status: 'Active',
+    version: 1,
+    build_status: 'READY',
+    preview_status: 'STOPPED',
+    files: { '/private.txt': 'tenant-a-only' },
+    manifest: null,
+    build_logs: [],
+    last_error: null,
+    created_at: '2026-12-22T00:00:00.000Z',
+    updated_at: '2026-12-22T00:00:00.000Z'
+  });
+  const service = Object.create(ProjectPersistenceService.prototype) as any;
+  service.storePath = path.join(directory, 'projects.json');
+  service.records = new Map();
+  service.deletedProjectIds = new Set();
+  service.previewSessions = new Map();
+  service.pool = pool;
+  service.pgSchemaReady = true;
+  service.projectWriteLocks = new Map();
+
+  try {
+    assert.equal(await service.getProjectByIdForOwner('owner-scoped-project', 'tenant-b'), null);
+    const owned = await service.getProjectByIdForOwner('owner-scoped-project', 'tenant-a');
+    assert.equal(owned?.ownerUserId, 'tenant-a');
+    assert.equal(owned?.files['/private.txt'], 'tenant-a-only');
+    await assert.rejects(
+      () => service.getProjectByIdForAdmin('owner-scoped-project', false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('preview-session reads are tenant-scoped and admin access is explicit', async () => {
+  const fixture = createIsolatedService();
+  try {
+    await fixture.service.upsertProject({
+      projectId: 'preview-owner-project',
+      ownerUserId: 'tenant-a',
+      name: 'Tenant A preview project',
+      files: { '/src/App.tsx': 'export default function App() { return null; }' }
+    });
+    const preview = await fixture.service.upsertPreviewSession({
+      previewId: 'prev_0123456789abcdef01234567',
+      projectId: 'preview-owner-project',
+      ownerUserId: 'tenant-a',
+      name: 'Tenant A preview',
+      version: 1,
+      status: 'RUNNING',
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX',
+      entryFile: '/src/App.tsx',
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+
+    assert.equal(await fixture.service.getPreviewSessionByIdForOwner(preview.previewId, 'tenant-b'), null);
+    assert.equal((await fixture.service.getPreviewSessionByIdForOwner(preview.previewId, 'tenant-a'))?.ownerUserId, 'tenant-a');
+    assert.equal(await fixture.service.getPreviewSessionByProjectIdForOwner('preview-owner-project', 'tenant-b'), null);
+    assert.equal((await fixture.service.getPreviewSessionByProjectIdForOwner('preview-owner-project', 'tenant-a'))?.previewId, preview.previewId);
+    await assert.rejects(
+      () => fixture.service.getPreviewSessionByIdForAdmin(preview.previewId, false),
+      /FORBIDDEN_ADMIN_SCOPE/
+    );
+    assert.equal((await fixture.service.getPreviewSessionByIdForAdmin(preview.previewId, true))?.ownerUserId, 'tenant-a');
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('preview lifecycle compare-and-set rejects a stale concurrent transition', async () => {
+  const fixture = createIsolatedService();
+  try {
+    await fixture.service.upsertProject({
+      projectId: 'preview-cas-project',
+      ownerUserId: 'tenant-a',
+      name: 'Preview CAS project'
+    });
+    const initialUpdatedAt = '2026-12-22T10:00:00.000Z';
+    const initial = {
+      previewId: 'prev_aaaaaaaaaaaaaaaa',
+      projectId: 'preview-cas-project',
+      ownerUserId: 'tenant-a',
+      name: 'Preview CAS project',
+      version: 1,
+      status: 'RUNNING' as const,
+      runtimeMode: 'ISOLATED_OPQ_ORIGIN_SANDBOX' as const,
+      entryFile: '/src/App.tsx',
+      lastError: null,
+      startedAt: initialUpdatedAt,
+      updatedAt: initialUpdatedAt,
+      capabilityExpiresAt: '2026-12-23T10:00:00.000Z',
+      capabilityRevokedAt: null
+    };
+    await fixture.service.upsertPreviewSession(initial);
+    const firstTransition = {
+      ...initial,
+      status: 'STOPPED' as const,
+      updatedAt: '2026-12-22T10:00:01.000Z',
+      capabilityRevokedAt: '2026-12-22T10:00:01.000Z'
+    };
+    const staleRefresh = {
+      ...initial,
+      status: 'RUNNING' as const,
+      updatedAt: '2026-12-22T10:00:02.000Z',
+      capabilityExpiresAt: '2026-12-23T10:00:02.000Z'
+    };
+    const outcomes = await Promise.allSettled([
+      fixture.service.compareAndSetPreviewSession(firstTransition, initialUpdatedAt),
+      fixture.service.compareAndSetPreviewSession(staleRefresh, initialUpdatedAt)
+    ]);
+    assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(outcomes.filter(result => result.status === 'rejected').length, 1);
+    const final = await fixture.service.getPreviewSessionByProjectIdForOwner('preview-cas-project', 'tenant-a');
+    assert.equal(final?.status, 'STOPPED');
+    assert.ok(final?.capabilityRevokedAt);
   } finally {
     fixture.cleanup();
   }

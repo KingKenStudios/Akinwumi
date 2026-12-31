@@ -1,23 +1,36 @@
 {
+  "policy": "OFFLINE_ONLY",
+  "automatic_downloads": false,
   "recommendations": [
     {
-      "model": "glm-5.2:cloud",
-      "description": "Long-horizon coding and agentic engineering with a solid 1M context",
-      "context_length": 1000000,
-      "max_output_tokens": 131072,
-      "required_plan": "pro"
+      "model": "tinyllama:1.1b",
+      "min_safe_ram_gb": 2.8,
+      "purpose": "Small local text assistant for low-memory devices"
     },
     {
-      "model": "minimax-m3:cloud",
-      "description": "State-of-the-art coding \u0026 agent capabilities with multimodal reasoning and support for up to 1M context",
-      "context_length": 524288,
-      "max_output_tokens": 131072,
-      "required_plan": "free"
+      "model": "llama3.2:1b",
+      "min_safe_ram_gb": 2.7,
+      "purpose": "Lightweight local text assistant"
     },
     {
-      "model": "gemma4:26b",
-      "description": "Agentic workflows and multimodal reasoning",
-      "vram_bytes": 19000000000
+      "model": "llama3.2:3b",
+      "min_safe_ram_gb": 4.8,
+      "purpose": "Balanced local chat for mid-range devices"
+    },
+    {
+      "model": "qwen2.5:7b",
+      "min_safe_ram_gb": 9.2,
+      "purpose": "Higher-quality local reasoning and coding"
+    },
+    {
+      "model": "qwen2.5:14b",
+      "min_safe_ram_gb": 16.9,
+      "purpose": "Advanced local reasoning for high-memory devices"
+    },
+    {
+      "model": "qwen2.5:32b",
+      "min_safe_ram_gb": 36.7,
+      "purpose": "Workstation-class local reasoning"
     }
   ]
 }

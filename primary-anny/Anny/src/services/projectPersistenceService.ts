@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { defaultPreviewCapabilityExpiry } from './previewCapabilityUtils';
 
 export type ProjectBuildStatus = 'IDLE' | 'BUILDING' | 'READY' | 'FAILED';
 export type ProjectPreviewStatus = 'STOPPED' | 'STARTING' | 'RUNNING' | 'ERROR';
@@ -53,6 +54,8 @@ export interface PersistedPreviewSession {
   lastError?: string | null;
   startedAt: string;
   updatedAt: string;
+  capabilityExpiresAt?: string;
+  capabilityRevokedAt?: string | null;
 }
 
 export interface UpsertProjectInput {
@@ -205,8 +208,22 @@ export class ProjectPersistenceService {
           entry_file VARCHAR(260) NOT NULL,
           last_error TEXT,
           started_at TIMESTAMP WITH TIME ZONE NOT NULL,
-          updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+          updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+          capability_expires_at TIMESTAMP WITH TIME ZONE,
+          capability_revoked_at TIMESTAMP WITH TIME ZONE
         );
+        ALTER TABLE anny_preview_sessions
+          ADD COLUMN IF NOT EXISTS capability_expires_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE anny_preview_sessions
+          ADD COLUMN IF NOT EXISTS capability_revoked_at TIMESTAMP WITH TIME ZONE;
+        UPDATE anny_preview_sessions
+          SET capability_expires_at = updated_at + INTERVAL '24 hours'
+          WHERE capability_expires_at IS NULL;
+        UPDATE anny_preview_sessions
+          SET capability_revoked_at = updated_at
+          WHERE status = 'STOPPED' AND capability_revoked_at IS NULL;
+        ALTER TABLE anny_preview_sessions
+          ALTER COLUMN capability_expires_at SET NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_anny_preview_sessions_owner
           ON anny_preview_sessions(owner_user_id, updated_at DESC);
       `);
@@ -260,7 +277,12 @@ export class ProjectPersistenceService {
           session.ownerUserId.length > 0 &&
           ['STARTING', 'RUNNING', 'STOPPED', 'ERROR'].includes(session.status)
         ) {
-          this.previewSessions.set(session.previewId, session);
+          const updatedAt = typeof session.updatedAt === 'string' ? session.updatedAt : new Date(0).toISOString();
+          this.previewSessions.set(session.previewId, {
+            ...session,
+            capabilityExpiresAt: session.capabilityExpiresAt || defaultPreviewCapabilityExpiry(updatedAt),
+            capabilityRevokedAt: session.capabilityRevokedAt ?? (session.status === 'STOPPED' ? updatedAt : null)
+          });
         }
       }
     } catch (err: any) {
@@ -444,11 +466,13 @@ export class ProjectPersistenceService {
       entryFile: String(row.entry_file || '/src/App.tsx'),
       lastError: row.last_error || null,
       startedAt: toIso(row.started_at),
-      updatedAt: toIso(row.updated_at)
+      updatedAt: toIso(row.updated_at),
+      capabilityExpiresAt: row.capability_expires_at ? toIso(row.capability_expires_at) : defaultPreviewCapabilityExpiry(toIso(row.updated_at)),
+      capabilityRevokedAt: row.capability_revoked_at ? toIso(row.capability_revoked_at) : null
     };
   }
 
-  public async upsertPreviewSession(input: PersistedPreviewSession): Promise<PersistedPreviewSession> {
+  public async upsertPreviewSession(input: PersistedPreviewSession, expectedUpdatedAt?: string | null): Promise<PersistedPreviewSession> {
     if (!/^prev_[a-f0-9]{16,64}$/.test(input.previewId) || !isValidProjectId(input.projectId)) {
       throw new Error('INVALID_PREVIEW_SESSION');
     }
@@ -473,7 +497,9 @@ export class ProjectPersistenceService {
       entryFile: String(input.entryFile || '/src/App.tsx').slice(0, 260),
       lastError: input.lastError ? String(input.lastError).slice(0, 1000) : null,
       startedAt: input.startedAt || new Date().toISOString(),
-      updatedAt: input.updatedAt || new Date().toISOString()
+      updatedAt: input.updatedAt || new Date().toISOString(),
+      capabilityExpiresAt: input.capabilityExpiresAt || defaultPreviewCapabilityExpiry(input.updatedAt || new Date().toISOString()),
+      capabilityRevokedAt: input.capabilityRevokedAt ?? (input.status === 'STOPPED' ? (input.updatedAt || new Date().toISOString()) : null)
     };
 
     if (this.pool) {
@@ -483,21 +509,27 @@ export class ProjectPersistenceService {
       try {
         const result = await this.pool.query(
           `INSERT INTO anny_preview_sessions
-            (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, last_error, started_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            (preview_id, project_id, owner_user_id, name, version, status, runtime_mode, entry_file, last_error, started_at, updated_at, capability_expires_at, capability_revoked_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
            ON CONFLICT (project_id) DO UPDATE SET
              preview_id=EXCLUDED.preview_id, name=EXCLUDED.name, version=EXCLUDED.version,
              status=EXCLUDED.status, runtime_mode=EXCLUDED.runtime_mode, entry_file=EXCLUDED.entry_file,
-             last_error=EXCLUDED.last_error, updated_at=EXCLUDED.updated_at
+             last_error=EXCLUDED.last_error, updated_at=EXCLUDED.updated_at,
+             capability_expires_at=EXCLUDED.capability_expires_at,
+             capability_revoked_at=EXCLUDED.capability_revoked_at
            WHERE anny_preview_sessions.owner_user_id = EXCLUDED.owner_user_id
+             ${expectedUpdatedAt === undefined ? '' : 'AND ($14::timestamptz IS NOT NULL AND date_trunc(\'milliseconds\', anny_preview_sessions.updated_at) = $14::timestamptz)'}
            RETURNING preview_id`,
           [record.previewId, record.projectId, record.ownerUserId, record.name, record.version,
             record.status, record.runtimeMode, record.entryFile, record.lastError,
-            record.startedAt, record.updatedAt]
+            record.startedAt, record.updatedAt, record.capabilityExpiresAt, record.capabilityRevokedAt, ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt])]
         );
-        if (Number(result.rowCount || 0) === 0) throw new Error('FORBIDDEN_PREVIEW_OWNERSHIP');
+        if (Number(result.rowCount || 0) === 0) {
+          if (expectedUpdatedAt !== undefined) throw new Error('PREVIEW_SESSION_CONCURRENT_MODIFICATION');
+          throw new Error('FORBIDDEN_PREVIEW_OWNERSHIP');
+        }
       } catch (error: any) {
-        if (String(error?.message || '').includes('FORBIDDEN_PREVIEW_OWNERSHIP')) throw error;
+        if (String(error?.message || '').includes('FORBIDDEN_PREVIEW_OWNERSHIP') || String(error?.message || '').includes('PREVIEW_SESSION_CONCURRENT_MODIFICATION')) throw error;
         throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
       }
     }
@@ -521,46 +553,128 @@ export class ProjectPersistenceService {
     return record;
   }
 
-  public async getPreviewSessionById(previewId: string): Promise<PersistedPreviewSession | null> {
+
+  /**
+   * Atomically compare-and-set a preview lifecycle record. The per-project lock
+   * serializes disk-backed transitions in this process; PostgreSQL additionally
+   * enforces the expected updated_at predicate in the upsert itself.
+   */
+  public async compareAndSetPreviewSession(
+    input: PersistedPreviewSession,
+    expectedUpdatedAt: string | null
+  ): Promise<PersistedPreviewSession> {
+    const release = await this.acquireProjectWriteLock(input.projectId);
+    try {
+      const current = await this.getPreviewSessionByProjectIdForOwner(input.projectId, input.ownerUserId);
+      const currentUpdatedAt = current?.updatedAt ?? null;
+      if (currentUpdatedAt !== expectedUpdatedAt) {
+        throw new Error('PREVIEW_SESSION_CONCURRENT_MODIFICATION');
+      }
+      return await this.upsertPreviewSession(input, expectedUpdatedAt);
+    } finally {
+      release();
+    }
+  }
+
+  public async getPreviewSessionByIdForOwner(previewId: string, ownerUserId: string): Promise<PersistedPreviewSession | null> {
     if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') throw new Error('MISSING_PREVIEW_OWNER');
     if (this.pool) {
       if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
       try {
         const result = await this.pool.query(
-          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 LIMIT 1',
-          [previewId]
+          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 AND owner_user_id = $2 LIMIT 1',
+          [previewId, owner]
         );
         if (result.rows.length === 0) return null;
         const record = this.mapPreviewSessionRow(result.rows[0]);
         this.previewSessions.set(record.previewId, record);
         return record;
-      } catch {
-        throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
-      }
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
+    }
+    const cached = this.previewSessions.get(previewId);
+    return cached?.ownerUserId === owner ? cached : null;
+  }
+
+  /** Internal capability resolution; callers must validate the returned signed capability before serving content. */
+  public async getPreviewSessionByCapabilityId(previewId: string): Promise<PersistedPreviewSession | null> {
+    if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
+    if (this.pool) {
+      if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
+      try {
+        const result = await this.pool.query(
+          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 LIMIT 1', [previewId]
+        );
+        if (result.rows.length === 0) return null;
+        const record = this.mapPreviewSessionRow(result.rows[0]);
+        this.previewSessions.set(record.previewId, record);
+        return record;
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
     }
     return this.previewSessions.get(previewId) || null;
   }
 
-  public async getPreviewSessionByProjectId(projectId: string): Promise<PersistedPreviewSession | null> {
+  public async getPreviewSessionByIdForAdmin(previewId: string, isAdmin: boolean): Promise<PersistedPreviewSession | null> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
+    if (!/^prev_[a-f0-9]{16,64}$/.test(previewId)) return null;
+    if (this.pool) {
+      if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
+      try {
+        const result = await this.pool.query(
+          'SELECT * FROM anny_preview_sessions WHERE preview_id = $1 LIMIT 1', [previewId]
+        );
+        if (result.rows.length === 0) return null;
+        const record = this.mapPreviewSessionRow(result.rows[0]);
+        this.previewSessions.set(record.previewId, record);
+        return record;
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
+    }
+    return this.previewSessions.get(previewId) || null;
+  }
+
+  public async getPreviewSessionByProjectIdForOwner(projectId: string, ownerUserId: string): Promise<PersistedPreviewSession | null> {
+    if (!isValidProjectId(projectId)) return null;
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') throw new Error('MISSING_PREVIEW_OWNER');
+    const cleanId = projectId.trim();
+    if (this.pool) {
+      if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
+      try {
+        const result = await this.pool.query(
+          'SELECT * FROM anny_preview_sessions WHERE project_id = $1 AND owner_user_id = $2 LIMIT 1',
+          [cleanId, owner]
+        );
+        if (result.rows.length === 0) return null;
+        const record = this.mapPreviewSessionRow(result.rows[0]);
+        this.previewSessions.set(record.previewId, record);
+        return record;
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
+    }
+    return Array.from(this.previewSessions.values()).find(session =>
+      session.projectId === cleanId && session.ownerUserId === owner
+    ) || null;
+  }
+
+  public async getPreviewSessionByProjectIdForAdmin(projectId: string, isAdmin: boolean): Promise<PersistedPreviewSession | null> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
     if (!isValidProjectId(projectId)) return null;
     const cleanId = projectId.trim();
     if (this.pool) {
       if (!(await this.ensurePgSchema())) throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
       try {
         const result = await this.pool.query(
-          'SELECT * FROM anny_preview_sessions WHERE project_id = $1 LIMIT 1',
-          [cleanId]
+          'SELECT * FROM anny_preview_sessions WHERE project_id = $1 LIMIT 1', [cleanId]
         );
         if (result.rows.length === 0) return null;
         const record = this.mapPreviewSessionRow(result.rows[0]);
         this.previewSessions.set(record.previewId, record);
         return record;
-      } catch {
-        throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE');
-      }
+      } catch { throw new Error('PREVIEW_SESSION_STORE_UNAVAILABLE'); }
     }
     return Array.from(this.previewSessions.values()).find(session => session.projectId === cleanId) || null;
   }
+
 
   private mapProjectRow(row: any): PersistedProjectRecord {
     const files = sanitizeProjectFilesMap(row.files);
@@ -598,7 +712,7 @@ export class ProjectPersistenceService {
     };
   }
 
-  public async getProjectById(projectId: string): Promise<PersistedProjectRecord | null> {
+  private async getProjectById(projectId: string): Promise<PersistedProjectRecord | null> {
     if (!isValidProjectId(projectId)) return null;
     const cleanId = projectId.trim();
 
@@ -625,6 +739,77 @@ export class ProjectPersistenceService {
       } catch (err: any) {
         if (String(err?.message || '').includes('PROJECT_DISK_PERSISTENCE_FAILED')) throw err;
         console.warn('[ProjectPersistence] Postgres getProjectById warning:', err?.message || err);
+      }
+    }
+
+    if (this.deletedProjectIds.has(cleanId)) return null;
+    return this.records.get(cleanId) || null;
+  }
+
+  /** Normal-user project lookup: owner identity is part of the SQL predicate. */
+  public async getProjectByIdForOwner(projectId: string, ownerUserId: string): Promise<PersistedProjectRecord | null> {
+    if (!isValidProjectId(projectId)) return null;
+    const owner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
+    if (!owner || owner === 'anonymous') throw new Error('MISSING_PROJECT_OWNER');
+    const cleanId = projectId.trim();
+
+    if (await this.ensurePgSchema()) {
+      try {
+        const res = await this.pool.query(
+          'SELECT * FROM anny_projects WHERE project_id = $1 AND owner_user_id = $2 LIMIT 1',
+          [cleanId, owner]
+        );
+        if (res.rows.length > 0) {
+          const record = this.mapProjectRow(res.rows[0]);
+          this.records.set(cleanId, record);
+          return record;
+        }
+        const cached = this.records.get(cleanId);
+        if (cached?.ownerUserId === owner) {
+          this.records.delete(cleanId);
+          this.deletedProjectIds.add(cleanId);
+          if (!this.saveToDisk()) throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
+        }
+        return null;
+      } catch (err: any) {
+        if (String(err?.message || '').includes('PROJECT_DISK_PERSISTENCE_FAILED')) throw err;
+        console.warn('[ProjectPersistence] Owner-scoped Postgres lookup warning:', err?.message || err);
+      }
+    }
+
+    if (this.deletedProjectIds.has(cleanId)) return null;
+    const cached = this.records.get(cleanId);
+    return cached?.ownerUserId === owner ? cached : null;
+  }
+
+  /** Cross-tenant project lookup is reserved for callers with a server-verified admin decision. */
+  public async getProjectByIdForAdmin(projectId: string, isAdmin: boolean): Promise<PersistedProjectRecord | null> {
+    if (isAdmin !== true) throw new Error('FORBIDDEN_ADMIN_SCOPE');
+    if (!isValidProjectId(projectId)) return null;
+    const cleanId = projectId.trim();
+
+    if (await this.ensurePgSchema()) {
+      try {
+        const res = await this.pool.query(
+          'SELECT * FROM anny_projects WHERE project_id = $1 LIMIT 1',
+          [cleanId]
+        );
+        if (res.rows.length > 0) {
+          const record = this.mapProjectRow(res.rows[0]);
+          this.deletedProjectIds.delete(cleanId);
+          this.records.set(cleanId, record);
+          return record;
+        }
+        const hadCachedRecord = this.records.has(cleanId);
+        this.records.delete(cleanId);
+        if (hadCachedRecord) {
+          this.deletedProjectIds.add(cleanId);
+          if (!this.saveToDisk()) throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
+        }
+        return null;
+      } catch (err: any) {
+        if (String(err?.message || '').includes('PROJECT_DISK_PERSISTENCE_FAILED')) throw err;
+        console.warn('[ProjectPersistence] Admin Postgres lookup warning:', err?.message || err);
       }
     }
 
@@ -685,10 +870,11 @@ export class ProjectPersistenceService {
 
   public async updateProjectPreviewState(
     projectId: string,
+    ownerUserId: string,
     previewStatus: ProjectPreviewStatus,
     lastError?: string | null
   ): Promise<PersistedProjectRecord | null> {
-    const existing = await this.getProjectById(projectId);
+    const existing = await this.getProjectByIdForOwner(projectId, ownerUserId);
     if (!existing) return null;
     return this.upsertProject({
       projectId,
@@ -702,31 +888,48 @@ export class ProjectPersistenceService {
   public async deleteProject(projectId: string, requesterUid: string, isAdmin: boolean): Promise<boolean> {
     if (!isValidProjectId(projectId)) return false;
     const cleanId = projectId.trim();
+    const owner = typeof requesterUid === 'string' ? requesterUid.trim() : '';
+    if (!isAdmin && !owner) throw new Error('MISSING_PROJECT_OWNER');
+
     const existing = await this.getProjectById(cleanId);
     if (!existing) return false;
-    if (!isAdmin && existing.ownerUserId !== requesterUid) {
+    if (!isAdmin && existing.ownerUserId !== owner) {
       throw new Error('FORBIDDEN_PROJECT_OWNERSHIP');
     }
 
-    this.deletedProjectIds.add(cleanId);
-    this.records.delete(cleanId);
-    const diskSaved = this.saveToDisk();
-    if (!diskSaved) {
-      this.deletedProjectIds.delete(cleanId);
-      this.records.set(cleanId, existing);
-      throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
-    }
-
+    // PostgreSQL is authoritative in durable mode. Enforce ownership in the
+    // DELETE statement itself so a stale pre-read cannot authorize a cross-tenant
+    // deletion if ownership changes between the read and the mutation.
     if (this.pool) {
       if (!(await this.ensurePgSchema())) {
         throw new Error('PROJECT_DELETE_POSTGRES_UNAVAILABLE');
       }
       try {
-        await this.pool.query('DELETE FROM anny_projects WHERE project_id = $1', [cleanId]);
+        const result = isAdmin
+          ? await this.pool.query('DELETE FROM anny_projects WHERE project_id = $1', [cleanId])
+          : await this.pool.query(
+            'DELETE FROM anny_projects WHERE project_id = $1 AND owner_user_id = $2',
+            [cleanId, owner]
+          );
+        if (Number(result.rowCount || 0) === 0) {
+          // Ownership may have changed after the pre-read. Refresh the cache
+          // from PostgreSQL so the former owner cannot continue seeing a stale
+          // cached copy and the new owner is not hidden by an old tombstone.
+          await this.getProjectById(cleanId);
+          return false;
+        }
       } catch (err: any) {
         console.warn('[ProjectPersistence] Postgres deleteProject warning:', err?.message || err);
         throw new Error('PROJECT_DELETE_POSTGRES_UNAVAILABLE');
       }
+    }
+
+    this.deletedProjectIds.add(cleanId);
+    this.records.delete(cleanId);
+    if (!this.saveToDisk()) {
+      // Keep the in-memory tombstone after a successful database delete. The
+      // database remains authoritative and the failure must not resurrect cache.
+      throw new Error('PROJECT_DISK_PERSISTENCE_FAILED');
     }
     return true;
   }

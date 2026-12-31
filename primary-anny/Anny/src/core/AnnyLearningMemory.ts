@@ -99,8 +99,8 @@ export class AnnyLearningMemory {
     const terms = keywords(prompt);
     const pg = await getServerPostgresPlatform();
     if (!pg) return [];
-    const rows = await pg.query<any>('memory_items');
-    const candidates = rows.filter((r: any) => {
+    const candidates = await pg.listForOwner<any>('memory_items', userId, { scope: 'private', limit: 200 });
+    const filteredCandidates = candidates.filter((r: any) => {
       const owner = r.owner_user_id ?? r.ownerUserId;
       if (owner !== userId) return false;
       const scope = r.scope ?? 'private';
@@ -108,7 +108,7 @@ export class AnnyLearningMemory {
       return true;
     });
 
-    return candidates
+    return filteredCandidates
       .map((r: any) => {
         const content = typeof r.content === 'string' ? r.content : JSON.stringify(r.content ?? '');
         const haystack = `${content} ${r.topic ?? ''} ${r.project_id ?? ''}`.toLowerCase();
@@ -128,9 +128,8 @@ export class AnnyLearningMemory {
     const terms = keywords(prompt);
     const pg = await getServerPostgresPlatform();
     if (!pg) return [];
-    const rows = await pg.query<any>('memory_items');
+    const rows = await pg.listForOwner<any>('memory_items', 'global', { scope: 'global', limit: 200 });
     return rows
-      .filter((r: any) => (r.scope ?? 'private') === 'global' && (r.owner_user_id ?? r.ownerUserId) === 'global')
       .map((r: any) => {
         const content = typeof r.content === 'string' ? r.content : JSON.stringify(r.content ?? '');
         const haystack = `${content} ${r.topic ?? ''}`.toLowerCase();
@@ -213,11 +212,9 @@ export class AnnyLearningMemory {
     if (!userId || userId === 'anonymous' || !id) return false;
     const pg = await getServerPostgresPlatform();
     if (!pg) return false;
-    const row = await pg.findById<any>('memory_items', id);
+    const row = await pg.findByIdForOwner<any>('memory_items', id, userId, 'private');
     if (!row) return false;
-    const owner = row.owner_user_id ?? row.ownerUserId;
-    if (owner !== userId) return false;
-    return pg.delete('memory_items', id);
+    return pg.deleteForOwner('memory_items', id, userId, 'private');
   }
 
   private toRecord(row: any, content: string): LearningRecord {

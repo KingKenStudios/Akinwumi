@@ -1,6 +1,7 @@
 import { annyWorkerRegistry, RemoteWorker } from './annyWorkerRegistry';
 import { DataClassification, annyRemoteExecutionPolicy } from './annyRemoteExecutionPolicy';
 import { HardwareProfile } from './annyHardwareIntelligence';
+import { providerRegistryService } from '../services/providerRegistryService';
 
 export interface SchedulerRequest {
   taskId: string;
@@ -40,6 +41,17 @@ export class AnnyWorkerScheduler {
   }
 
   public scheduleTask(req: SchedulerRequest): SchedulerDecision {
+    const executionPolicy = providerRegistryService.getExecutionPolicy();
+    if (
+      executionPolicy.mode === 'OFFLINE_ONLY' ||
+      (executionPolicy.mode === 'LOCAL_FIRST' && !executionPolicy.allowCloudFallbackInLocalFirst)
+    ) {
+      return {
+        status: 'NO_CAPABLE_WORKER',
+        reason: 'Remote worker dispatch is disabled by the selected strict local execution policy.',
+      };
+    }
+
     // 1. Check Policy
     const policy = annyRemoteExecutionPolicy.getPolicyForTask(req.taskType, req.organizationId, req.dataClassification);
     if (!policy.canLeaveLocalDevice) {
