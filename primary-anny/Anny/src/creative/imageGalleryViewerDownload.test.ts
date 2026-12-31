@@ -339,9 +339,9 @@ test('imageDownloadService rejects HTML/JSON/empty payloads, handles expired-URL
   assert.equal(fallbackResult.filename, 'Solar_Station_02.png');
 
   // 6. Benign SVG remains downloadable.
-  const safeSvg = \`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="#0f172a"/></svg>\`;
+  const safeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="#0f172a"/></svg>`;
   const safeSvgPrepared = await prepareVerifiedImageDownload({
-    url: \`data:image/svg+xml;base64,\${bytesToBase64(new TextEncoder().encode(safeSvg))}\`,
+    url: `data:image/svg+xml;base64,${bytesToBase64(new TextEncoder().encode(safeSvg))}`,
     title: 'Safe Vector',
     index: 1,
   });
@@ -349,9 +349,9 @@ test('imageDownloadService rejects HTML/JSON/empty payloads, handles expired-URL
   assert.equal(safeSvgPrepared.extension, 'svg');
 
   // 7. Active SVG content is rejected instead of partially rewritten.
-  const dirtySvg = \`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" onload="alert(1)"><script>alert('xss')</script><foreignObject><div>bad</div></foreignObject><a href="javascript:alert(2)"><rect width="512" height="512" fill="#0f172a"/></a></svg>\`;
+  const dirtySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" onload="alert(1)"><script>alert('xss')</script><foreignObject><div>bad</div></foreignObject><a href="javascript:alert(2)"><rect width="512" height="512" fill="#0f172a"/></a></svg>`;
   const svgPrepared = await prepareVerifiedImageDownload({
-    url: \`data:image/svg+xml;base64,\${bytesToBase64(new TextEncoder().encode(dirtySvg))}\`,
+    url: `data:image/svg+xml;base64,${bytesToBase64(new TextEncoder().encode(dirtySvg))}`,
     title: 'Unsafe Vector',
     index: 1,
   });
