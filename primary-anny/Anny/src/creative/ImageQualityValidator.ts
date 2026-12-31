@@ -96,29 +96,51 @@ export function sanitizeAndValidateSvg(rawSvg: string): {
 
   svg = svg.slice(startIdx, endIdx + 6);
 
-  // Strip dangerous XSS elements
-  const dangerousTags = /<(script|foreignObject|iframe|object|embed|audio|video|link|meta|base)\b[^>]*>[\s\S]*?<\/\1>|<(script|foreignObject|iframe|object|embed|link|meta|base)\b[^>]*\/?>/gi;
-  if (dangerousTags.test(svg)) {
-    warnings.push('Stripped potentially unsafe elements from SVG markup.');
-    svg = svg.replace(dangerousTags, '');
+  // Reject active or externally-referenced SVG content instead of trying to rewrite
+  // attacker-controlled markup with incomplete regular-expression substitutions.
+  const unsafeSvgTags = new Set([
+    'script', 'foreignobject', 'iframe', 'object', 'embed', 'audio', 'video',
+    'link', 'meta', 'base', 'style', 'animate', 'animatemotion',
+    'animatetransform', 'set', 'discard'
+  ]);
+  const tagPattern = /<\s*([a-z][a-z0-9:-]*)\b([^>]*)>/gi;
+  const attributePattern = /(?:^|\s)([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  let unsafeMarkup = /<!doctype|<!entity/i.test(svg);
+  for (const tagMatch of svg.matchAll(tagPattern)) {
+    const tagName = tagMatch[1].toLowerCase();
+    if (unsafeSvgTags.has(tagName)) {
+      unsafeMarkup = true;
+      break;
+    }
+    const attributes = tagMatch[2] || '';
+    for (const attributeMatch of attributes.matchAll(attributePattern)) {
+      const name = attributeMatch[1].toLowerCase();
+      const value = (attributeMatch[2] ?? attributeMatch[3] ?? attributeMatch[4] ?? '').trim();
+      if (name.startsWith('on')) {
+        unsafeMarkup = true;
+        break;
+      }
+      if ((name === 'href' || name === 'xlink:href' || name === 'src') && !value.startsWith('#')) {
+        unsafeMarkup = true;
+        break;
+      }
+      if (name === 'style' && /url\s*\(|expression\s*\(|@import|-moz-binding/i.test(value)) {
+        unsafeMarkup = true;
+        break;
+      }
+    }
+    if (unsafeMarkup) break;
   }
-
-  // Strip inline event handlers (onclick=, onload=, onerror=, etc.)
-  const eventHandlerAttr = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-  if (eventHandlerAttr.test(svg)) {
-    warnings.push('Stripped inline event handlers from SVG markup.');
-    svg = svg.replace(eventHandlerAttr, '');
+  if (unsafeMarkup) {
+    return {
+      valid: false,
+      sanitizedSvg: '',
+      width: 0,
+      height: 0,
+      errors: ['SVG contains active content, unsafe attributes, or external references.'],
+      warnings: ['Unsafe SVG markup was rejected; no partial sanitization was attempted.'],
+    };
   }
-
-  // Strip javascript:, vbscript:, data:text/html, and external remote hrefs (SSRF/XSS guard)
-  const dangerousHref = /\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|vbscript:|data:\s*text\/html|https?:\/\/)[^"]*"|'\s*(?:javascript:|vbscript:|data:\s*text\/html|https?:\/\/)[^']*')/gi;
-  if (dangerousHref.test(svg)) {
-    warnings.push('Removed unsafe or external href attributes from SVG markup.');
-    svg = svg.replace(dangerousHref, '');
-  }
-
-  // Strip CSS expression() / url(http...) inside style attributes
-  svg = svg.replace(/url\(\s*['"]?\s*(?:https?:|javascript:|data:)/gi, 'url(#blocked-');
 
   // Ensure xmlns attribute exists on root <svg>
   if (!/<svg\b[^>]*xmlns\s*=\s*["']http:\/\/www\.w3\.org\/2000\/svg["']/i.test(svg)) {
