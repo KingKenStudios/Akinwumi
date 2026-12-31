@@ -10,7 +10,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import axios from "axios";
-import { loadSafeHtml } from './src/services/safeHtmlParser.ts';
+import { loadSafeHtml, MAX_UNTRUSTED_HTML_BYTES } from './src/services/safeHtmlParser.ts';
 import { GoogleGenAI } from "@google/genai";
 import { attachLiveVisionGateway } from './src/services/liveVisionGateway.ts';
 import { creativeGenerationService } from './src/services/creativeGenerationService.ts';
