@@ -10,7 +10,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import axios from "axios";
-import * as cheerio from "cheerio";
+import { loadSafeHtml } from './src/services/safeHtmlParser.ts';
 import { GoogleGenAI } from "@google/genai";
 import { attachLiveVisionGateway } from './src/services/liveVisionGateway.ts';
 import { creativeGenerationService } from './src/services/creativeGenerationService.ts';
@@ -430,10 +430,11 @@ async function startServer() {
     try {
       const { response, finalUrl } = await safePublicFetch(String(req.body?.url || ''), {
         timeoutMs: 15000,
+        maxBytes: MAX_UNTRUSTED_HTML_BYTES,
         headers: { 'User-Agent': 'ANNY-Public-Source-Analyzer/1.0' }
       });
       const html = String(response.data || '');
-      const $ = cheerio.load(html);
+      const $ = loadSafeHtml(html);
       const links = $('a[href]').map((_, el) => $(el).attr('href') || '').get().filter(Boolean).slice(0, 200);
       const assets = $('img[src],script[src],link[href],video[src],source[src]')
         .map((_, el) => ($(el).attr('src') || $(el).attr('href') || '')).get().filter(Boolean).slice(0, 200);
@@ -3548,9 +3549,10 @@ async function startServer() {
       try {
         const { response, finalUrl } = await safePublicFetch(targetUrl, {
           timeoutMs: 12000,
+          maxBytes: MAX_UNTRUSTED_HTML_BYTES,
           headers: { 'User-Agent': 'ANNY-Web-Explorer/1.0' }
         });
-        const $ = cheerio.load(String(response.data || ''));
+        const $ = loadSafeHtml(String(response.data || ''));
         $('script, style, noscript').remove();
         const pageTitle = $('title').first().text().trim() || finalUrl;
         const metaDesc = $('meta[name="description"]').attr('content')?.trim() || '';
@@ -4999,6 +5001,7 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
     try {
       const { response, finalUrl } = await safePublicFetch(url, {
         timeoutMs: 10000,
+        maxBytes: MAX_UNTRUSTED_HTML_BYTES,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Anny/2.0',
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
@@ -5006,7 +5009,7 @@ NIGERIAN NATIVE LANGUAGE PROTOCOL (SAHARA V2):
         }
       });
 
-      const $ = cheerio.load(String(response.data || ''));
+      const $ = loadSafeHtml(String(response.data || ''));
       $('script, style, nav, footer, header, ads, iframe').remove();
       const title = $('title').text() || $('h1').first().text();
       const metaDesc = $('meta[name="description"]').attr('content') || "";
